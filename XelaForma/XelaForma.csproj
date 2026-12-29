@@ -1,0 +1,13 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <Author>XelaShade</Author>
+    <Name>Xela Forma</Name>
+    <Punchline>Adjust your character's torso length with /xforma.</Punchline>
+    <Description>Experimental local Spine B extension. Start with a small offset. No dependency on Customize+ or Penumbra.</Description>
+    <RepoUrl>https://github.com/XelaShade/Xela-Forma</RepoUrl>
+    <Tags>appearance;torso;posing</Tags>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
