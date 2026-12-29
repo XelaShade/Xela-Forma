@@ -45,3 +45,7 @@ Enable Forma and choose **Settings → Carry proportions into GPose**. The check
 Open `/xforma` inside GPose to check the status. **GPose 201 | Applied** means Forma found a supported skeleton and processed the current sliders. Verify the visible result by toggling carry off and on. The effect persists across render calls. Disabling carry restores only translations that still match Forma’s last writes. Posing tools may cache these positions, so save your pose before testing and watch for double offsets. Live compatibility is still under test.
 
 Test Brio and Ktisis separately with a saved pose. Enter GPose, freeze for 30 seconds, turn the head and bend a knee. Switch targets, toggle the preview off and on, unfreeze and exit. Check for drift, jumps, lost edits, attachment gaps and changes to other actors. Repeat with Customize+ enabled.
+
+### GPose tail length in 0.2.3
+
+Start from an unfrozen pose. With tail extension active, Forma remembers the four segment lengths on the current rig and follows the live direction of each segment. Repeated freeze cycles should keep the same length. Set Tail to zero before manually changing segment lengths, then re-enable it to capture the new baseline. A redraw can rebuild the rig and reset the baseline. Overworld animation keeps its previous behavior.

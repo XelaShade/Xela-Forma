@@ -48,9 +48,11 @@ internal struct Sample
         return unchanged;
     }
 
-    public Vector3 Apply(Vector3 current, Vector3 delta)
+    public Vector3 Apply(Vector3 current, Vector3 delta) => ApplySource(Original(current), delta);
+
+    public Vector3 ApplySource(Vector3 baseline, Vector3 delta)
     {
-        if (!active || current != written) source = current;
+        source = baseline;
         active = delta != Vector3.Zero;
         return written = source + delta;
     }
@@ -82,6 +84,24 @@ internal sealed class Chain
             }
     }
 
+    // Read all directions from the same live pose. Mixing restored and live
+    // endpoints can kink the chain when a pose tool rewrites just one joint.
+    public bool NormalizeSegments(Vector3[] live, Vector3[] points, float[] lengths, bool capture)
+    {
+        Span<Vector3> edges = stackalloc Vector3[ids.Length - 1];
+        for (int i = 0; i < edges.Length; i++)
+        {
+            var edge = live[ids[i+1]] - live[ids[i]];
+            float size = edge.Length();
+            if (!float.IsFinite(size) || size < .00001f) return false;
+            if (capture) lengths[i] = size;
+            edges[i] = edge * (lengths[i] / size);
+        }
+        for (int i = 0; i < edges.Length; i++)
+            points[ids[i+1]] = points[ids[i]] + edges[i];
+        return true;
+    }
+
     public Vector3 SpanOf(Vector3[] p) => p[ids[^1]] - p[ids[0]];
 
     public void Stretch(Vector3[] p, Vector3[] offsets, float fraction)
@@ -96,6 +116,8 @@ internal sealed class Rig
     private readonly short[] parent;
     private readonly int hipsRoot;
     private readonly Chain neck, left, right, tail;
+    private readonly float[] tailLengths = new float[4];
+    private bool tailLocked;
     public readonly int Spine;
     public readonly Vector3[] Points, Delta;
     public bool HasLegs => hipsRoot >= 0 && left.Available && right.Available;
@@ -113,6 +135,16 @@ internal sealed class Rig
         tail = new(names, parent, "n_sippo_a", "n_sippo_b", "n_sippo_c", "n_sippo_d", "n_sippo_e");
         Points = new Vector3[names.Length];
         Delta = new Vector3[names.Length];
+    }
+
+    // Delta is scratch space for the untouched model positions until Calculate.
+    // Normalize once more when returning the slider to zero, then release it.
+    public bool PreparePhotoTail(float percent)
+    {
+        if (!HasTail || (!tailLocked && percent == 0)) return false;
+        if (!tail.NormalizeSegments(Delta, Points, tailLengths, !tailLocked)) return false;
+        tailLocked = percent > 0;
+        return true;
     }
 
     public void Calculate(Lengths values, Vector3 inherited, Vector3 torso, bool body)

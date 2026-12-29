@@ -5,7 +5,7 @@ using FFXIVClientStructs.Havok.Animation.Rig;
 
 namespace XelaForma;
 
-internal unsafe sealed class PoseEditor
+internal unsafe sealed class PoseEditor(bool photoMode = false)
 {
     private sealed class Part
     {
@@ -73,7 +73,7 @@ internal unsafe sealed class PoseEditor
         var pose = list[0].GetHavokPose(0);
         var body = Resolve(pose, 0);
         if (body == null) { Status = "No supported Spine B hierarchy"; return; }
-        Read(pose, body);
+        Read(pose, body, values.Tail);
         var map = body.Rig;
         var q = pose->ModelPose.Data[map.Spine].Rotation;
         var delta = Extension.Offset(new Quaternion(q.X, q.Y, q.Z, q.W), values.Torso);
@@ -90,7 +90,7 @@ internal unsafe sealed class PoseEditor
             hasTail |= part.Rig.HasTail;
             if (map.Delta[anchor] == Vector3.Zero && !part.Written &&
                 !(part.Rig.HasTail && values.Tail > 0)) continue;
-            Read(child, part);
+            Read(child, part, values.Tail);
             part.Rig.Calculate(values, map.Delta[anchor], Vector3.Zero, false);
             Apply(child, part);
         }
@@ -130,14 +130,17 @@ internal unsafe sealed class PoseEditor
         }
     }
 
-    private static void Read(hkaPose* pose, Part part)
+    private void Read(hkaPose* pose, Part part, float tailPercent)
     {
         pose->SyncModelSpace();
         for (int j = 0; j < part.History.Length; ++j)
         {
             ref var t = ref pose->ModelPose.Data[j].Translation;
-            part.Rig.Points[j] = part.History[j].Original(new Vector3(t.X, t.Y, t.Z));
+            var live = new Vector3(t.X, t.Y, t.Z);
+            part.Rig.Points[j] = part.History[j].Original(live);
+            if (photoMode && part.Rig.HasTail) part.Rig.Delta[j] = live;
         }
+        if (photoMode) part.Rig.PreparePhotoTail(tailPercent);
     }
 
     private static void Apply(hkaPose* pose, Part part)
@@ -150,7 +153,7 @@ internal unsafe sealed class PoseEditor
             if (delta == Vector3.Zero && !part.History[j].Active) continue;
             part.Written |= delta != Vector3.Zero;
             ref var t = ref pose->ModelPose.Data[j].Translation;
-            var v = part.History[j].Apply(new Vector3(t.X, t.Y, t.Z), delta);
+            var v = part.History[j].ApplySource(part.Rig.Points[j], delta);
             t.X = v.X;
             t.Y = v.Y;
             t.Z = v.Z;

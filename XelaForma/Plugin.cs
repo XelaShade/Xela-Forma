@@ -41,7 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     private Hook<Render>? hook;
     private readonly Settings settings;
     private readonly PoseEditor editor = new();
-    private readonly PoseEditor photo = new();
+    private readonly PoseEditor photo = new(photoMode: true);
     // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
     private const int PhotoSlot = 201;
     private nint photoOwner, photoModel;
@@ -176,7 +176,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.2   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.3   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;

@@ -78,4 +78,38 @@ for (int i = 0; i < 1000; ++i)
 }
 Check(retained.TryRestore(posePoint, out var reset) && reset == baseline);
 Check(!retained.TryRestore(reset, out _));
+
+// Simulate Ktisis capturing the extended pose and rewriting it with rotations
+// and rounding noise. Include a moving leg offset and a live slider change.
+var chainRig = new Rig(["n_sippo_a","n_sippo_b","n_sippo_c","n_sippo_d","n_sippo_e"], [-1,0,1,2,3]);
+var samples = new Sample[5];
+var live = new Vector3[5];
+for (int k = 1; k < 5; k++) live[k] = live[k-1] + Vector3.UnitZ * (.1f + k*.02f);
+for (int frame = 0; frame <= 1000; ++frame)
+{
+    float pct = frame < 500 ? 50 : frame < 1000 ? 46.7f : 0;
+    if (frame > 0)
+    {
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .002f);
+        for (int k = 1; k < 5; ++k)
+            live[k] = live[0] + Vector3.Transform(live[k]-live[0], turn) + k*1e-6f*y;
+    }
+    for (int k = 0; k < 5; ++k)
+    {
+        chainRig.Delta[k] = live[k];
+        chainRig.Points[k] = samples[k].Original(live[k]);
+    }
+    Check(chainRig.PreparePhotoTail(pct));
+    var anchor = frame % 2 == 0 ? .05f*y : .03f*y;
+    chainRig.Calculate(new(0,0,0,pct), anchor, default, false);
+    for (int k = 0; k < 5; ++k)
+    {
+        live[k] = samples[k].ApplySource(chainRig.Points[k],chainRig.Delta[k]);
+        if (k > 0) Check(MathF.Abs(Vector3.Distance(live[k],live[k-1]) -
+            (.1f+k*.02f)*(1+pct/100)) < 1e-5f);
+    }
+    Check(live[0] == anchor);
+}
+Check(!chainRig.PreparePhotoTail(0));
+Check(live[4].X > .3f);
 Console.WriteLine("Xela Forma checks passed.");
