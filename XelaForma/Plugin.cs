@@ -44,7 +44,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PoseEditor photo = new();
     // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
     private const int PhotoSlot = 201;
-    private bool renderingPhoto;
+    private nint photoOwner, photoModel;
     private bool open, applied, fault;
     private string name = "";
     private string? pendingDelete;
@@ -58,6 +58,7 @@ public sealed class Plugin : IDalamudPlugin
         Commands.AddHandler("/xforma", new CommandInfo((_, _) => Toggle()) {
             HelpMessage = "Open Xela Forma proportions and presets"
         });
+        Api.UiBuilder.DisableGposeUiHide = true;
         Api.UiBuilder.Draw += Draw;
         Api.UiBuilder.OpenConfigUi += Toggle;
         Api.UiBuilder.OpenMainUi += Toggle;
@@ -93,15 +94,49 @@ public sealed class Plugin : IDalamudPlugin
         return true;
     }
 
-    private unsafe nint PhotoModel()
+    private void ForgetPhoto()
     {
-        if (!Client.IsLoggedIn || !Client.IsGPosing) return 0;
-        var local = Objects.LocalPlayer;
+        photoOwner = photoModel = 0;
+        photo.Clear();
+    }
+
+    private unsafe void UpdatePhoto(bool enable)
+    {
+        if (!enable && photoOwner == 0) { status = "Paused in GPose"; return; }
         var copy = Objects[PhotoSlot];
-        if (local == null || copy == null || copy.Address == 0 || copy.Address == local.Address ||
-            !PhotoPolicy.Match(copy.ObjectIndex, PhotoSlot, local.Name.TextValue, copy.Name.TextValue))
-            return 0;
-        return (nint)((GameObject*)copy.Address)->DrawObject;
+        if (copy == null || copy.Address == 0 || copy.ObjectIndex != PhotoSlot)
+        {
+            status = "GPose 201 | Waiting for actor";
+            return;
+        }
+        var model = (CharacterBase*)((GameObject*)copy.Address)->DrawObject;
+        if (model == null) { status = "GPose 201 | Waiting for model"; return; }
+        if (photoOwner != 0 && (photoOwner != copy.Address || photoModel != (nint)model))
+            ForgetPhoto();
+
+        if (!enable)
+        {
+            if (photoOwner != 0) photo.RestorePhoto(model);
+            ForgetPhoto();
+            status = "Paused in GPose";
+            return;
+        }
+        var local = Objects.LocalPlayer;
+        if (local == null) { status = "GPose | Waiting for local player"; return; }
+        if (!PhotoPolicy.Match(copy.ObjectIndex, PhotoSlot, local.Name.TextValue, copy.Name.TextValue))
+        {
+            if (photoOwner != 0) photo.RestorePhoto(model);
+            ForgetPhoto();
+            status = "GPose 201 | Player name mismatch";
+            return;
+        }
+
+        photoOwner = copy.Address;
+        photoModel = (nint)model;
+        // Keep the offset through skeleton finalization. Sample tracks our last
+        // write so a frozen pose is always recomputed from the original position.
+        photo.Update(model, settings.Snapshot());
+        status = photo.Status == "Active" ? "GPose 201 | Applied" : photo.Status;
     }
 
     private void StopAfterError(Exception e)
@@ -112,54 +147,20 @@ public sealed class Plugin : IDalamudPlugin
         Log.Error(e, "Xela Forma stopped processing poses");
     }
 
-    private unsafe nint RenderPhoto(nint a, nint b, nint c, int d)
-    {
-        // Scope the visual overlay to this render call. Leave frozen transforms
-        // available to pose editors between frames, including on toggle-off.
-        renderingPhoto = true;
-        nint model = 0;
-        try
-        {
-            try
-            {
-                model = PhotoModel();
-                if (model != 0)
-                {
-                    photo.Update((CharacterBase*)model, settings.Snapshot());
-                    status = photo.Status == "Active" ? "Active in GPose" : photo.Status;
-                }
-                else status = "Waiting for your GPose copy";
-            }
-            catch (Exception e) { StopAfterError(e); }
-            return hook!.Original(a, b, c, d);
-        }
-        finally
-        {
-            try
-            {
-                if (model != 0 && PhotoModel() == model)
-                    photo.RestorePhoto((CharacterBase*)model);
-            }
-            catch (Exception e) { StopAfterError(e); }
-            finally { renderingPhoto = false; }
-        }
-    }
-
     private nint OnRender(nint a, nint b, nint c, int d)
     {
-        if (!fault && !renderingPhoto && Client.IsGPosing)
-        {
-            if (settings.Enabled && settings.CarryIntoGPose)
-                return RenderPhoto(a, b, c, d);
-            status = "Paused in GPose";
-            return hook!.Original(a, b, c, d);
-        }
-        if (!fault && !renderingPhoto && (settings.Enabled || applied))
+        if (!fault && (settings.Enabled || applied || photoOwner != 0))
         {
             try
             {
-                if (Update(settings.Enabled ? settings.Snapshot() : default))
-                    applied = settings.Enabled;
+                if (Client.IsGPosing)
+                    UpdatePhoto(settings.Enabled && settings.CarryIntoGPose);
+                else
+                {
+                    if (photoOwner != 0) ForgetPhoto();
+                    if (Update(settings.Enabled ? settings.Snapshot() : default))
+                        applied = settings.Enabled;
+                }
             }
             catch (Exception e) { StopAfterError(e); }
         }
@@ -175,7 +176,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Proportions   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.2   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
@@ -281,7 +282,11 @@ public sealed class Plugin : IDalamudPlugin
         Api.UiBuilder.OpenMainUi -= Toggle;
         Commands.RemoveHandler("/xforma");
         hook?.Disable();
-        try { if (applied && !fault) Update(default); }
+        try
+        {
+            if (Client.IsGPosing && photoOwner != 0) UpdatePhoto(false);
+            if (applied && !fault && !Client.IsGPosing) Update(default);
+        }
         finally { hook?.Dispose(); }
     }
 }

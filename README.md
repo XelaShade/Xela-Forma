@@ -38,10 +38,10 @@ Existing Spine B settings carry over. New sliders start at zero. Use **Zero all*
 
 Check each slider alone, in combination, after a redraw and with Customize+ enabled. Verify a named preset survives reload and that disabling restores the original pose. These controls are experimental.
 
-## GPose preview in 0.2.1
+## GPose preview in 0.2.2
 
 Enable Forma and choose **Settings → Carry proportions into GPose**. The checkbox saves immediately along with current settings. Presets leave it unchanged. Forma follows the four current sliders on the matching local GPose copy in slot 201. A missing or renamed copy can leave it waiting. Selecting another actor does not change the target.
 
-The preview temporarily adjusts model-space translations during rendering. After rendering, Forma restores positions that still match its own writes. Pose files or other plugins can already include offsets. Turn off the preview if proportions double. Hook timing needs live testing.
+Open `/xforma` inside GPose to check the status. **GPose 201 | Applied** means Forma found a supported skeleton and processed the current sliders. Verify the visible result by toggling carry off and on. The effect persists across render calls. Disabling carry restores only translations that still match Forma’s last writes. Posing tools may cache these positions, so save your pose before testing and watch for double offsets. Live compatibility is still under test.
 
 Test Brio and Ktisis separately with a saved pose. Enter GPose, freeze for 30 seconds, turn the head and bend a knee. Switch targets, toggle the preview off and on, unfreeze and exit. Check for drift, jumps, lost edits, attachment gaps and changes to other actors. Repeat with Customize+ enabled.

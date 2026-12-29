@@ -67,4 +67,15 @@ for (int frame = 0; frame < 1000; ++frame)
 var edited = photo.Apply(frozen, lift) + Vector3.UnitX;
 Check(!photo.TryRestore(edited, out var keep) && keep == edited);
 Check(photo.Apply(keep, lift) == edited + lift);
+var retained = new Sample();
+var posePoint = baseline;
+for (int i = 0; i < 1000; ++i)
+{
+    var amount = i < 500 ? lift : lift / 2;
+    Check(retained.Original(posePoint) == baseline);
+    posePoint = retained.Apply(posePoint, amount);
+    Check(posePoint == baseline + amount);
+}
+Check(retained.TryRestore(posePoint, out var reset) && reset == baseline);
+Check(!retained.TryRestore(reset, out _));
 Console.WriteLine("Xela Forma checks passed.");

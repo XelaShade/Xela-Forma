@@ -19,6 +19,12 @@ internal unsafe sealed class PoseEditor
     private nint owner;
     public string Status { get; private set; } = "Waiting for a character";
 
+    public void Clear()
+    {
+        owner = 0;
+        Array.Clear(parts);
+    }
+
     private Part? Resolve(hkaPose* pose, int slot)
     {
         if (pose == null || pose->Skeleton == null) return null;
