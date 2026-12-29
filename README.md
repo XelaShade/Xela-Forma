@@ -1,13 +1,13 @@
 # Xela Forma
 
-Experimental Dalamud plugin for adjusting your own FFXIV character's torso length. The first development build targets API 15. No Penumbra or Customize+ dependency.
+Experimental Dalamud plugin for adjusting your own FFXIV character's proportions. Version 0.2 targets API 15. No Penumbra or Customize+ dependency.
 
 ## Try the development build
 
 1. Download the XelaForma-dev artifact from a successful GitHub Actions build and extract it. For a local build, install the Windows x64 .NET 10 SDK and Dalamud development files, then run Build.cmd.
 2. Add the extracted XelaForma.dll to Dalamud's Dev Plugin Locations. Keep its accompanying manifest beside it. Load the development plugin.
 3. Type `/xforma`. Start at zero, enable the effect and slowly raise Spine B. The suggested offset is 0.029 in local bone units. The maximum is 0.050.
-4. Save persists the current settings. Reset disables the effect and saves the default slider value. Closing the window leaves the preview running.
+4. Save persists the current settings. Reset disables the effect and saves the default slider values. Closing the window leaves the preview running.
 
 ## How it works
 
@@ -27,3 +27,13 @@ Customize+ coexistence is a design goal and needs live testing. The slider adds 
 Run `dotnet run --project Tests/Tests.csproj -c Release` to check the math without a game installation. Run `dotnet build XelaForma/XelaForma.csproj -c Release` with Dalamud development files installed. Native hooks require the matching game and Dalamud versions. Unit tests do not validate native memory access or hook order.
 
 References include [Dalamud SamplePlugin](https://github.com/goatcorp/SamplePlugin), [FFXIVClientStructs](https://github.com/aers/FFXIVClientStructs), and the render entry identified in [Customize+](https://github.com/Aether-Tools/CustomizePlus/blob/44d25415b961e0bbba759d1508b6d06acef88d90/CustomizePlus/Core/Data/Constants.cs). This project contains no player exports or private scaler settings.
+
+## Proportions and presets in 0.2
+
+Existing Spine B settings carry over. New sliders start at zero. Use **Zero all** for a baseline, then try one slider at a time. Type a name and click **Save new preset**. Select a saved name to preview its four values. Use **Save settings** to keep the preview on restart. Preset changes also save current settings. Reset keeps the preset library. Names are case-sensitive and cannot contain two consecutive hash signs.
+
+- Neck adds up to 0.020 model units along the current neck-to-head direction. Check hair and collars when turning.
+- Legs adds up to 10% to both hip-to-ankle chains. The pelvis and upper body rise together to compensate for the greater vertical reach. This estimate can slide or clip during movement, sitting and mounts.
+- Tail adds up to 50% along the animated n_sippo_a through n_sippo_e chain. Its base stays attached. Unsupported chains are skipped.
+
+Check each slider alone, in combination, after a redraw and with Customize+ enabled. Verify a named preset survives reload and that disabling restores the original pose. These controls are experimental.

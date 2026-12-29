@@ -37,11 +37,98 @@ internal struct Sample
 {
     private Vector3 source, written;
     private bool active;
+    public bool Active => active;
+    public Vector3 Original(Vector3 current) => active && current == written ? source : current;
 
     public Vector3 Apply(Vector3 current, Vector3 delta)
     {
         if (!active || current != written) source = current;
         active = delta != Vector3.Zero;
         return written = source + delta;
+    }
+}
+
+[Serializable]
+public readonly record struct Lengths(float Torso, float Neck, float Legs, float Tail)
+{
+    public const float NeckMax = .02f, LegMax = 10, TailMax = 50;
+    private static float Limit(float x, float max) => float.IsFinite(x) ? Math.Clamp(x, 0, max) : 0;
+    public Lengths Safe() => new(Extension.Clamp(Torso), Limit(Neck, NeckMax),
+        Limit(Legs, LegMax), Limit(Tail, TailMax));
+}
+
+// Resolve names once per skeleton. Each edge receives only its own extra length.
+// Parent offsets then propagate once, including to accessory branches.
+internal sealed class Chain
+{
+    private readonly int[] ids;
+    public bool Available => ids.Length >= 2;
+    public Chain(string[] names, short[] parents, params string[] keys)
+    {
+        ids = Array.ConvertAll(keys, k => Array.IndexOf(names, k));
+        for (int i = 0; i < ids.Length; i++)
+            if (ids[i] < 0 || (i > 0 && parents[ids[i]] != ids[i - 1]))
+            {
+                ids = [];
+                return;
+            }
+    }
+
+    public Vector3 SpanOf(Vector3[] p) => p[ids[^1]] - p[ids[0]];
+
+    public void Stretch(Vector3[] p, Vector3[] offsets, float fraction)
+    {
+        for (int i = 1; i < ids.Length; i++)
+            offsets[ids[i]] += (p[ids[i]] - p[ids[i-1]]) * fraction;
+    }
+}
+
+internal sealed class Rig
+{
+    private readonly short[] parent;
+    private readonly int hipsRoot;
+    private readonly Chain neck, left, right, tail;
+    public readonly int Spine;
+    public readonly Vector3[] Points, Delta;
+    public bool HasLegs => hipsRoot >= 0 && left.Available && right.Available;
+    public bool HasTail => tail.Available;
+    public bool HasNeck => neck.Available;
+
+    public Rig(string[] names, short[] parents)
+    {
+        parent = parents;
+        Spine = Array.IndexOf(names, "j_sebo_b");
+        hipsRoot = Array.IndexOf(names, "n_hara");
+        neck = new(names, parent, "j_kubi", "j_kao");
+        left = new(names, parent, "j_asi_a_l", "j_asi_b_l", "j_asi_c_l", "j_asi_d_l");
+        right = new(names, parent, "j_asi_a_r", "j_asi_b_r", "j_asi_c_r", "j_asi_d_r");
+        tail = new(names, parent, "n_sippo_a", "n_sippo_b", "n_sippo_c", "n_sippo_d", "n_sippo_e");
+        Points = new Vector3[names.Length];
+        Delta = new Vector3[names.Length];
+    }
+
+    public void Calculate(Lengths values, Vector3 inherited, Vector3 torso, bool body)
+    {
+        Array.Clear(Delta);
+        if (body)
+        {
+            Delta[Spine] = torso;
+            if (HasNeck && values.Neck > 0 && neck.SpanOf(Points).Length() is > .0001f and < 1f)
+                neck.Stretch(Points, Delta, values.Neck / neck.SpanOf(Points).Length());
+            if (HasLegs && values.Legs > 0)
+            {
+                float scale = values.Legs / 100;
+                float drop = MathF.Max(-left.SpanOf(Points).Y, -right.SpanOf(Points).Y);
+                if (float.IsFinite(drop) && drop < 3)
+                {
+                    Delta[hipsRoot] += Vector3.UnitY * (scale * MathF.Max(0, drop));
+                    left.Stretch(Points, Delta, scale);
+                    right.Stretch(Points, Delta, scale);
+                }
+            }
+        }
+        if (HasTail && values.Tail > 0) tail.Stretch(Points, Delta, values.Tail / 100);
+        for (int i = 0; i < parent.Length; i++)
+            Delta[i] += parent[i] < 0 ? inherited : Delta[parent[i]];
     }
 }

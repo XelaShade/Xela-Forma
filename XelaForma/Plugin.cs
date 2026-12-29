@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration;
 using Dalamud.Game.Command;
@@ -17,6 +18,11 @@ public sealed class Settings : IPluginConfiguration
     public int Version { get; set; } = 1;
     public bool Enabled;
     public float Amount = Extension.Default;
+    public float Neck, Legs, Tail;
+    public Dictionary<string, Lengths> Presets = new();
+
+    internal Lengths Snapshot() => new Lengths(Amount, Neck, Legs, Tail).Safe();
+    internal void Load(Lengths values) => (Amount, Neck, Legs, Tail) = values.Safe();
 }
 
 public sealed class Plugin : IDalamudPlugin
@@ -35,14 +41,17 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Settings settings;
     private readonly PoseEditor editor = new();
     private bool open, applied, fault;
+    private string name = "";
+    private string? pendingDelete;
     private string status = "Disabled";
 
     public Plugin()
     {
         settings = Api.GetPluginConfig() as Settings ?? new Settings();
-        settings.Amount = Extension.Clamp(settings.Amount);
+        settings.Load(settings.Snapshot());
+        settings.Presets ??= new();
         Commands.AddHandler("/xforma", new CommandInfo((_, _) => Toggle()) {
-            HelpMessage = "Open Xela Forma torso controls"
+            HelpMessage = "Open Xela Forma proportions and presets"
         });
         Api.UiBuilder.Draw += Draw;
         Api.UiBuilder.OpenConfigUi += Toggle;
@@ -68,19 +77,20 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private unsafe void Update(float amount)
+    private unsafe bool Update(Lengths values)
     {
         var actor = Objects.LocalPlayer;
-        if (actor == null || !Client.IsLoggedIn) { status = "Waiting for login"; return; }
+        if (actor == null || !Client.IsLoggedIn) { status = "Waiting for login"; return false; }
         if (Client.IsGPosing)
         {
             status = "Paused in GPose to protect manual edits";
-            return;
+            return false;
         }
         var player = (GameObject*)actor.Address;
-        if (player == null || player->DrawObject == null) { status = "Waiting for model"; return; }
-        editor.Update((CharacterBase*)player->DrawObject, amount);
+        if (player == null || player->DrawObject == null) { status = "Waiting for model"; return false; }
+        editor.Update((CharacterBase*)player->DrawObject, values);
         status = editor.Status;
+        return true;
     }
 
     private nint OnRender(nint a, nint b, nint c, int d)
@@ -89,8 +99,8 @@ public sealed class Plugin : IDalamudPlugin
         {
             try
             {
-                Update(settings.Enabled ? settings.Amount : 0);
-                applied = settings.Enabled;
+                if (Update(settings.Enabled ? settings.Snapshot() : default))
+                    applied = settings.Enabled;
             }
             catch (Exception e)
             {
@@ -112,26 +122,78 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Torso extension   /   Local character");
+            ImGui.TextUnformatted("Proportions   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
-            ImGui.SetNextItemWidth(240);
-            ImGui.SliderFloat("Spine B", ref settings.Amount, 0f, Extension.Max, "%.3f");
-            settings.Amount = Extension.Clamp(settings.Amount);
-            ImGui.TextUnformatted(status);
-            ImGui.TextUnformatted("Adds to Customize+. Set its Spine B offset to zero");
-            ImGui.TextUnformatted("if you want only Forma's extension.");
-            if (ImGui.Button("Save")) Api.SavePluginConfig(settings);
+            Slider("Spine B", ref settings.Amount, Extension.Max);
+            Slider("Neck", ref settings.Neck, Lengths.NeckMax);
+            Slider("Legs (%)", ref settings.Legs, Lengths.LegMax);
+            Slider("Tail (%)", ref settings.Tail, Lengths.TailMax);
+            ImGui.TextUnformatted(fault || settings.Enabled ? status : "Disabled");
+            ImGui.TextUnformatted("Offsets add to Customize+. Avoid doubling the same edit.");
+            if (ImGui.Button("Save settings")) Api.SavePluginConfig(settings);
+            ImGui.SameLine();
+            if (ImGui.Button("Zero all")) settings.Load(default);
             ImGui.SameLine();
             if (ImGui.Button("Reset"))
             {
                 settings.Enabled = false;
-                settings.Amount = Extension.Default;
+                settings.Load(new(Extension.Default, 0, 0, 0));
                 Api.SavePluginConfig(settings);
             }
+            DrawPresets();
         }
         finally { ImGui.End(); }
+    }
+
+    private static void Slider(string label, ref float value, float max)
+    {
+        ImGui.SetNextItemWidth(240);
+        ImGui.SliderFloat(label, ref value, 0f, max, max >= 1 ? "%.1f" : "%.3f");
+        value = float.IsFinite(value) ? Math.Clamp(value, 0, max) : 0;
+    }
+
+    private void DrawPresets()
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Presets   /   Four sliders only");
+        ImGui.SetNextItemWidth(240);
+        if (ImGui.BeginCombo("Saved", "Select to preview"))
+        {
+            try
+            {
+                foreach (var entry in settings.Presets)
+                {
+                    if (!ImGui.Selectable(entry.Key)) continue;
+                    name = entry.Key;
+                    pendingDelete = null;
+                    settings.Load(entry.Value);
+                }
+            }
+            finally { ImGui.EndCombo(); }
+        }
+        ImGui.SetNextItemWidth(240);
+        if (ImGui.InputText("Name", ref name, 64)) pendingDelete = null;
+        string key = name.Trim();
+        if (key.Length == 0 || key.Contains("##")) return;
+        bool exists = settings.Presets.ContainsKey(key);
+        if (ImGui.Button(exists ? "Overwrite preset" : "Save new preset"))
+        {
+            settings.Presets[key] = settings.Snapshot();
+            pendingDelete = null;
+            Api.SavePluginConfig(settings);
+        }
+        if (!exists) return;
+        ImGui.SameLine();
+        if (ImGui.Button(pendingDelete == key ? "Confirm delete" : "Delete"))
+        {
+            if (pendingDelete != key) { pendingDelete = key; return; }
+            settings.Presets.Remove(key);
+            pendingDelete = null;
+            name = "";
+            Api.SavePluginConfig(settings);
+        }
     }
 
     public void Dispose()
@@ -141,7 +203,7 @@ public sealed class Plugin : IDalamudPlugin
         Api.UiBuilder.OpenMainUi -= Toggle;
         Commands.RemoveHandler("/xforma");
         hook?.Disable();
-        try { if (applied && !fault) Update(0); }
+        try { if (applied && !fault) Update(default); }
         finally { hook?.Dispose(); }
     }
 }

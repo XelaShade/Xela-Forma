@@ -25,4 +25,31 @@ Check(history.Apply(position, lift / 2) == baseline + lift / 2);
 Check(history.Apply(baseline + lift / 2, Vector3.Zero) == baseline);
 Check(history.Apply(baseline, lift) == baseline + lift);
 Check(history.Apply(Vector3.One, lift) == Vector3.One + lift);
+var rig = new Rig(["n_root","n_hara","j_sebo_b","j_kubi","j_kao","face","arm",
+    "j_asi_a_l","j_asi_b_l","j_asi_c_l","j_asi_d_l",
+    "j_asi_a_r","j_asi_b_r","j_asi_c_r","j_asi_d_r",
+    "n_sippo_a","n_sippo_b","n_sippo_c","n_sippo_d","n_sippo_e"],
+    [-1,0,1,2,3,4,2,1,7,8,9,1,11,12,13,1,15,16,17,18]);
+var y = Vector3.UnitY;
+rig.Points[4] = y * .1f;
+rig.Points[7] = rig.Points[11] = y;
+rig.Points[8] = rig.Points[12] = y * .6f;
+rig.Points[16] = Vector3.UnitZ;
+rig.Points[19] = Vector3.UnitX;
+var saved = new Lengths(.029f,.01f,5,25);
+var restored = System.Text.Json.JsonSerializer.Deserialize<Lengths>(System.Text.Json.JsonSerializer.Serialize(saved));
+Check(restored == saved);
+Check(new Lengths(float.NaN, .1f, -5, 70).Safe() == new Lengths(0,.02f,0,50));
+rig.Calculate(saved, default, lift, true);
+var d = rig.Delta;
+Check(d[0] == default && d[1] == .05f*y);
+Check(Vector3.Distance(d[5], .06f*y+lift)<1e-6 && d[6] == .05f*y+lift);
+Check(d[10].Length()<1e-6 && d[14].Length()<1e-6 && d[8] == d[12]);
+Check(d[15] == d[1] && d[19] == d[1]+Vector3.UnitX*.25f);
+rig.Calculate(default, default, default, true);
+Check(Array.TrueForAll(d, x => x == default));
+var partial = new Rig(["root","j_sebo_b"], [-1,0]);
+Check(!partial.HasNeck && !partial.HasLegs && !partial.HasTail);
+partial.Calculate(saved, lift, default, false);
+Check(partial.Delta[1] == lift);
 Console.WriteLine("Xela Forma checks passed.");
