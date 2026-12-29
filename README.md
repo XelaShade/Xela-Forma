@@ -1,13 +1,24 @@
 # Xela Forma
 
-Experimental Dalamud plugin for adjusting your own FFXIV character's proportions. Version 0.2 targets API 15. No Penumbra or Customize+ dependency.
+Adjust your FFXIV character’s torso, neck, legs and tail independently. Save named presets and optionally carry your proportions into GPose. Forma runs on your own character and works without Customize+ or Penumbra.
 
-## Try the development build
+## Install with Dalamud
 
-1. Download the XelaForma-dev artifact from a successful GitHub Actions build and extract it. For a local build, install the Windows x64 .NET 10 SDK and Dalamud development files, then run Build.cmd.
-2. Add the extracted XelaForma.dll to Dalamud's Dev Plugin Locations. Keep its accompanying manifest beside it. Load the development plugin.
-3. Type `/xforma`. Start at zero, enable the effect and slowly raise Spine B. The suggested offset is 0.029 in local bone units. The maximum is 0.050.
-4. Save persists the current settings. Reset disables the effect and saves the default slider values. Closing the window leaves the preview running.
+Copy this custom repository URL
+
+```text
+https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json
+```
+
+1. Open `/xlsettings` → **Experimental** → **Custom Plugin Repositories**.
+2. Paste the URL into the empty row. Click **+**, make sure it’s enabled, then **Save**.
+3. Open `/xlplugins`, search for **Xela Forma** under **All Plugins**, and click **Install**.
+4. Type `/xforma`, click **Zero all**, then enable Forma. Raise Spine B gradually and click **Save settings**.
+5. For photos, open **Settings** and enable **Carry proportions into GPose**.
+
+If you tested a development DLL, disable that copy before installing. The public build targets Dalamud API 15. This is an independent third-party plugin. Game updates may require a new build.
+
+[Release notes](https://github.com/XelaShade/Xela-Forma/releases/tag/v0.2.4) · [Report a bug](https://github.com/XelaShade/Xela-Forma/issues)
 
 ## How it works
 
