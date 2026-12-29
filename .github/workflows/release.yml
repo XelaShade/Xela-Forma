@@ -51,9 +51,16 @@ jobs:
             gh release create "$tag" XelaForma.zip SHA256SUMS --target "$GITHUB_SHA" --title "Xela Forma v0.2.4.1" --notes "Adds the Xela Forma icon to the Dalamud installer. No changes to sliders, presets or GPose behavior. Existing users can update through /xlplugins." --latest
           fi
           curl -fsSL --retry 5 'https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.4.1/XelaForma.zip' -o public.zip
-          unzip -t public.zip
-          unzip -p public.zip XelaForma.json | jq -e '.IconUrl == "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png" and .AssemblyVersion == "0.2.4.1"'
-          if grep -q '0.2.4.1' repo.json; then
-            curl -fsSL --retry 5 "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json?rev=$GITHUB_SHA" -o feed.json
-            jq -e '.[0] | .IconUrl == "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png" and .AssemblyVersion == "0.2.4.1" and .DownloadLinkInstall == .DownloadLinkUpdate' feed.json
-          fi
+      - name: Verify downloaded manifest, feed and icon
+        shell: pwsh
+        run: |
+          Expand-Archive public.zip verified
+          $m = Get-Content verified/XelaForma.json -Raw | ConvertFrom-Json
+          if ($m.IconUrl -ne 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png' -or $m.AssemblyVersion -ne '0.2.4.1') { throw 'Wrong manifest' }
+          if (!(Test-Path verified/XelaForma.dll)) { throw 'Missing plugin' }
+          $feed = Invoke-RestMethod "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json?rev=$env:GITHUB_SHA"
+          $f = $feed[0]
+          if ($f.IconUrl -ne $m.IconUrl -or $f.AssemblyVersion -ne $m.AssemblyVersion -or $f.DownloadLinkInstall -ne $f.DownloadLinkUpdate) { throw 'Feed mismatch' }
+          Invoke-WebRequest $f.DownloadLinkInstall -OutFile from-feed.zip
+          if ((Get-FileHash from-feed.zip).Hash -ne (Get-FileHash public.zip).Hash) { throw 'Wrong archive' }
+          Write-Host "Verified $($f.AssemblyVersion) $($f.IconUrl)"
