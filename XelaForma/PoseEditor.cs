@@ -96,6 +96,34 @@ internal unsafe sealed class PoseEditor
             values.Tail > 0 && !hasTail ? "No supported tail on this model" : "Active";
     }
 
+    public void RestorePhoto(CharacterBase* model)
+    {
+        var skeleton = model->Skeleton;
+        if (skeleton == null || (nint)skeleton != owner || skeleton->PartialSkeletons == null ||
+            skeleton->PartialSkeletonCount is < 1 or > 32) return;
+        for (int i = 0; i < skeleton->PartialSkeletonCount; ++i)
+        {
+            var part = parts[i];
+            if (part == null || !part.Written) continue;
+            var pose = skeleton->PartialSkeletons[i].GetHavokPose(0);
+            if (pose == null || (nint)pose != part.Pose || pose->Skeleton == null ||
+                (nint)pose->Skeleton->Bones.Data != part.Bones ||
+                (nint)pose->Skeleton->ParentIndices.Data != part.Parents ||
+                (nint)pose->ModelPose.Data != part.Buffer || pose->ModelPose.Length != part.History.Length)
+                continue;
+            for (int j = 0; j < part.History.Length; j++)
+            {
+                if (!part.History[j].Active) continue;
+                ref var t = ref pose->ModelPose.Data[j].Translation;
+                if (!part.History[j].TryRestore(new Vector3(t.X, t.Y, t.Z), out var source)) continue;
+                t.X = source.X;
+                t.Y = source.Y;
+                t.Z = source.Z;
+            }
+            part.Written = false;
+        }
+    }
+
     private static void Read(hkaPose* pose, Part part)
     {
         pose->SyncModelSpace();

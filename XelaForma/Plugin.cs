@@ -17,6 +17,7 @@ public sealed class Settings : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
     public bool Enabled;
+    public bool CarryIntoGPose;
     public float Amount = Extension.Default;
     public float Neck, Legs, Tail;
     public Dictionary<string, Lengths> Presets = new();
@@ -40,6 +41,10 @@ public sealed class Plugin : IDalamudPlugin
     private Hook<Render>? hook;
     private readonly Settings settings;
     private readonly PoseEditor editor = new();
+    private readonly PoseEditor photo = new();
+    // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
+    private const int PhotoSlot = 201;
+    private bool renderingPhoto;
     private bool open, applied, fault;
     private string name = "";
     private string? pendingDelete;
@@ -81,11 +86,6 @@ public sealed class Plugin : IDalamudPlugin
     {
         var actor = Objects.LocalPlayer;
         if (actor == null || !Client.IsLoggedIn) { status = "Waiting for login"; return false; }
-        if (Client.IsGPosing)
-        {
-            status = "Paused in GPose to protect manual edits";
-            return false;
-        }
         var player = (GameObject*)actor.Address;
         if (player == null || player->DrawObject == null) { status = "Waiting for model"; return false; }
         editor.Update((CharacterBase*)player->DrawObject, values);
@@ -93,22 +93,75 @@ public sealed class Plugin : IDalamudPlugin
         return true;
     }
 
+    private unsafe nint PhotoModel()
+    {
+        if (!Client.IsLoggedIn || !Client.IsGPosing) return 0;
+        var local = Objects.LocalPlayer;
+        var copy = Objects[PhotoSlot];
+        if (local == null || copy == null || copy.Address == 0 || copy.Address == local.Address ||
+            !PhotoPolicy.Match(copy.ObjectIndex, PhotoSlot, local.Name.TextValue, copy.Name.TextValue))
+            return 0;
+        return (nint)((GameObject*)copy.Address)->DrawObject;
+    }
+
+    private void StopAfterError(Exception e)
+    {
+        fault = true;
+        settings.Enabled = false;
+        status = "Paused after an error. See /xllog.";
+        Log.Error(e, "Xela Forma stopped processing poses");
+    }
+
+    private unsafe nint RenderPhoto(nint a, nint b, nint c, int d)
+    {
+        // Scope the visual overlay to this render call. Leave frozen transforms
+        // available to pose editors between frames, including on toggle-off.
+        renderingPhoto = true;
+        nint model = 0;
+        try
+        {
+            try
+            {
+                model = PhotoModel();
+                if (model != 0)
+                {
+                    photo.Update((CharacterBase*)model, settings.Snapshot());
+                    status = photo.Status == "Active" ? "Active in GPose" : photo.Status;
+                }
+                else status = "Waiting for your GPose copy";
+            }
+            catch (Exception e) { StopAfterError(e); }
+            return hook!.Original(a, b, c, d);
+        }
+        finally
+        {
+            try
+            {
+                if (model != 0 && PhotoModel() == model)
+                    photo.RestorePhoto((CharacterBase*)model);
+            }
+            catch (Exception e) { StopAfterError(e); }
+            finally { renderingPhoto = false; }
+        }
+    }
+
     private nint OnRender(nint a, nint b, nint c, int d)
     {
-        if (!fault && (settings.Enabled || applied))
+        if (!fault && !renderingPhoto && Client.IsGPosing)
+        {
+            if (settings.Enabled && settings.CarryIntoGPose)
+                return RenderPhoto(a, b, c, d);
+            status = "Paused in GPose";
+            return hook!.Original(a, b, c, d);
+        }
+        if (!fault && !renderingPhoto && (settings.Enabled || applied))
         {
             try
             {
                 if (Update(settings.Enabled ? settings.Snapshot() : default))
                     applied = settings.Enabled;
             }
-            catch (Exception e)
-            {
-                fault = true;
-                settings.Enabled = false;
-                status = "Paused after an error. See /xllog.";
-                Log.Error(e, "Xela Forma stopped processing poses");
-            }
+            catch (Exception e) { StopAfterError(e); }
         }
         return hook!.Original(a, b, c, d);
     }
@@ -126,25 +179,50 @@ public sealed class Plugin : IDalamudPlugin
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
-            Slider("Spine B", ref settings.Amount, Extension.Max);
-            Slider("Neck", ref settings.Neck, Lengths.NeckMax);
-            Slider("Legs (%)", ref settings.Legs, Lengths.LegMax);
-            Slider("Tail (%)", ref settings.Tail, Lengths.TailMax);
             ImGui.TextUnformatted(fault || settings.Enabled ? status : "Disabled");
-            ImGui.TextUnformatted("Offsets add to Customize+. Avoid doubling the same edit.");
-            if (ImGui.Button("Save settings")) Api.SavePluginConfig(settings);
-            ImGui.SameLine();
-            if (ImGui.Button("Zero all")) settings.Load(default);
-            ImGui.SameLine();
-            if (ImGui.Button("Reset"))
+            if (!ImGui.BeginTabBar("FormaTabs")) return;
+            try
             {
-                settings.Enabled = false;
-                settings.Load(new(Extension.Default, 0, 0, 0));
-                Api.SavePluginConfig(settings);
+                if (ImGui.BeginTabItem("Proportions"))
+                {
+                    try { DrawProportions(); }
+                    finally { ImGui.EndTabItem(); }
+                }
+                if (ImGui.BeginTabItem("Settings"))
+                {
+                    try
+                    {
+                        if (ImGui.Checkbox("Carry proportions into GPose", ref settings.CarryIntoGPose))
+                            Api.SavePluginConfig(settings);
+                        ImGui.TextUnformatted("Uses your current sliders on your GPose copy only.");
+                        ImGui.TextUnformatted("Turn off if a posing tool already includes the offsets.");
+                    }
+                    finally { ImGui.EndTabItem(); }
+                }
             }
-            DrawPresets();
+            finally { ImGui.EndTabBar(); }
         }
         finally { ImGui.End(); }
+    }
+
+    private void DrawProportions()
+    {
+        Slider("Spine B", ref settings.Amount, Extension.Max);
+        Slider("Neck", ref settings.Neck, Lengths.NeckMax);
+        Slider("Legs (%)", ref settings.Legs, Lengths.LegMax);
+        Slider("Tail (%)", ref settings.Tail, Lengths.TailMax);
+        ImGui.TextUnformatted("Offsets add to Customize+. Avoid doubling the same edit.");
+        if (ImGui.Button("Save settings")) Api.SavePluginConfig(settings);
+        ImGui.SameLine();
+        if (ImGui.Button("Zero all")) settings.Load(default);
+        ImGui.SameLine();
+        if (ImGui.Button("Reset"))
+        {
+            settings.Enabled = false;
+            settings.Load(new(Extension.Default, 0, 0, 0));
+            Api.SavePluginConfig(settings);
+        }
+        DrawPresets();
     }
 
     private static void Slider(string label, ref float value, float max)

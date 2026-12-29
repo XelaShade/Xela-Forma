@@ -52,4 +52,19 @@ var partial = new Rig(["root","j_sebo_b"], [-1,0]);
 Check(!partial.HasNeck && !partial.HasLegs && !partial.HasTail);
 partial.Calculate(saved, lift, default, false);
 Check(partial.Delta[1] == lift);
+Check(PhotoPolicy.Match(201, 201, "Player", "Player"));
+Check(!PhotoPolicy.Match(202, 201, "Player", "Player"));
+Check(!PhotoPolicy.Match(201, 201, "Player", "Other"));
+Check(!PhotoPolicy.Match(201, 201, "", ""));
+var photo = new Sample();
+var frozen = baseline;
+for (int frame = 0; frame < 1000; ++frame)
+{
+    var shown = photo.Apply(frozen, lift);
+    Check(shown == baseline + lift);
+    Check(photo.TryRestore(shown, out frozen) && frozen == baseline && !photo.Active);
+}
+var edited = photo.Apply(frozen, lift) + Vector3.UnitX;
+Check(!photo.TryRestore(edited, out var keep) && keep == edited);
+Check(photo.Apply(keep, lift) == edited + lift);
 Console.WriteLine("Xela Forma checks passed.");

@@ -40,6 +40,14 @@ internal struct Sample
     public bool Active => active;
     public Vector3 Original(Vector3 current) => active && current == written ? source : current;
 
+    public bool TryRestore(Vector3 current, out Vector3 original)
+    {
+        bool unchanged = active && current == written;
+        original = unchanged ? source : current;
+        active = false;
+        return unchanged;
+    }
+
     public Vector3 Apply(Vector3 current, Vector3 delta)
     {
         if (!active || current != written) source = current;
@@ -131,4 +139,11 @@ internal sealed class Rig
         for (int i = 0; i < parent.Length; i++)
             Delta[i] += parent[i] < 0 ? inherited : Delta[parent[i]];
     }
+}
+
+internal static class PhotoPolicy
+{
+    public static bool Match(int slot, int expected, string local, string copy) =>
+        slot == expected && !string.IsNullOrWhiteSpace(local) &&
+        string.Equals(local, copy, StringComparison.Ordinal);
 }
