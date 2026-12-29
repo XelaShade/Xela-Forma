@@ -25,4 +25,117 @@ Check(history.Apply(position, lift / 2) == baseline + lift / 2);
 Check(history.Apply(baseline + lift / 2, Vector3.Zero) == baseline);
 Check(history.Apply(baseline, lift) == baseline + lift);
 Check(history.Apply(Vector3.One, lift) == Vector3.One + lift);
+var rig = new Rig(["n_root","n_hara","j_sebo_b","j_kubi","j_kao","face","arm",
+    "j_asi_a_l","j_asi_b_l","j_asi_c_l","j_asi_d_l",
+    "j_asi_a_r","j_asi_b_r","j_asi_c_r","j_asi_d_r",
+    "n_sippo_a","n_sippo_b","n_sippo_c","n_sippo_d","n_sippo_e"],
+    [-1,0,1,2,3,4,2,1,7,8,9,1,11,12,13,1,15,16,17,18]);
+var y = Vector3.UnitY;
+rig.Points[4] = y * .1f;
+rig.Points[7] = rig.Points[11] = y;
+rig.Points[8] = rig.Points[12] = y * .6f;
+rig.Points[16] = Vector3.UnitZ;
+rig.Points[19] = Vector3.UnitX;
+var saved = new Lengths(.029f,.01f,5,25);
+var restored = System.Text.Json.JsonSerializer.Deserialize<Lengths>(System.Text.Json.JsonSerializer.Serialize(saved));
+Check(restored == saved);
+Check(new Lengths(float.NaN, .1f, -5, 70).Safe() == new Lengths(0,.02f,0,50));
+rig.Calculate(saved, default, lift, true);
+var d = rig.Delta;
+Check(d[0] == default && d[1] == .05f*y);
+Check(Vector3.Distance(d[5], .06f*y+lift)<1e-6 && d[6] == .05f*y+lift);
+Check(d[10].Length()<1e-6 && d[14].Length()<1e-6 && d[8] == d[12]);
+Check(d[15] == d[1] && d[19] == d[1]+Vector3.UnitX*.25f);
+rig.Calculate(default, default, default, true);
+Check(Array.TrueForAll(d, x => x == default));
+var partial = new Rig(["root","j_sebo_b"], [-1,0]);
+Check(!partial.HasNeck && !partial.HasLegs && !partial.HasTail);
+partial.Calculate(saved, lift, default, false);
+Check(partial.Delta[1] == lift);
+Check(PhotoPolicy.Match(201, 201, "Player", "Player"));
+Check(!PhotoPolicy.Match(202, 201, "Player", "Player"));
+Check(!PhotoPolicy.Match(201, 201, "Player", "Other"));
+Check(!PhotoPolicy.Match(201, 201, "", ""));
+var photo = new Sample();
+var frozen = baseline;
+for (int frame = 0; frame < 1000; ++frame)
+{
+    var shown = photo.Apply(frozen, lift);
+    Check(shown == baseline + lift);
+    Check(photo.TryRestore(shown, out frozen) && frozen == baseline && !photo.Active);
+}
+var edited = photo.Apply(frozen, lift) + Vector3.UnitX;
+Check(!photo.TryRestore(edited, out var keep) && keep == edited);
+Check(photo.Apply(keep, lift) == edited + lift);
+var retained = new Sample();
+var posePoint = baseline;
+for (int i = 0; i < 1000; ++i)
+{
+    var amount = i < 500 ? lift : lift / 2;
+    Check(retained.Original(posePoint) == baseline);
+    posePoint = retained.Apply(posePoint, amount);
+    Check(posePoint == baseline + amount);
+}
+Check(retained.TryRestore(posePoint, out var reset) && reset == baseline);
+Check(!retained.TryRestore(reset, out _));
+
+// Simulate Ktisis capturing the extended pose and rewriting it with rotations
+// and rounding noise. Include a moving leg offset and a live slider change.
+var chainRig = new Rig(["n_sippo_a","n_sippo_b","n_sippo_c","n_sippo_d","n_sippo_e"], [-1,0,1,2,3]);
+var samples = new Sample[5];
+var live = new Vector3[5];
+for (int k = 1; k < 5; k++) live[k] = live[k-1] + Vector3.UnitZ * (.1f + k*.02f);
+for (int frame = 0; frame <= 1000; ++frame)
+{
+    float pct = frame < 500 ? 50 : frame < 1000 ? 46.7f : 0;
+    if (frame > 0)
+    {
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .002f);
+        for (int k = 1; k < 5; ++k)
+            live[k] = live[0] + Vector3.Transform(live[k]-live[0], turn) + k*1e-6f*y;
+    }
+    for (int k = 0; k < 5; ++k)
+    {
+        chainRig.Delta[k] = live[k];
+        chainRig.Points[k] = samples[k].Original(live[k]);
+    }
+    Check(chainRig.PreparePhotoTail(pct));
+    var anchor = frame % 2 == 0 ? .05f*y : .03f*y;
+    chainRig.Calculate(new(0,0,0,pct), anchor, default, false);
+    for (int k = 0; k < 5; ++k)
+    {
+        live[k] = samples[k].ApplySource(chainRig.Points[k],chainRig.Delta[k]);
+        if (k > 0) Check(MathF.Abs(Vector3.Distance(live[k],live[k-1]) -
+            (.1f+k*.02f)*(1+pct/100)) < 1e-5f);
+    }
+    Check(live[0] == anchor);
+}
+Check(!chainRig.PreparePhotoTail(0));
+Check(live[4].X > .3f);
+
+// One wrist remains frozen while the pose editor rotates translated fingers.
+// Alternate with fresh animation, then remove the effect.
+foreach (var side in new[] { "l", "r" })
+foreach (var digit in new[] { "oya", "hito", "naka", "kusu", "ko" })
+{
+    var hand = new Rig(["j_sebo_b", "j_ude_b_"+side, "j_te_"+side,
+        $"j_{digit}_a_{side}", $"j_{digit}_b_{side}"], [-1,0,1,2,3]);
+    var track = new Sample[5];
+    var shift = .119f*y;
+    Vector3[] input = [default, default, .2f*Vector3.UnitX, .26f*Vector3.UnitX, .29f*Vector3.UnitX];
+    for (int i = 0; i < 5; ++i) input[i] = track[i].Apply(input[i], shift);
+    for (int frame = 1; frame <= 1000; ++frame)
+    {
+        var axis = Vector3.Transform(Vector3.UnitX, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, frame*.003f));
+        var wrist = .2f*Vector3.UnitX;
+        var carried = frame % 2 == 0 ? shift : Vector3.Zero;
+        input[3] = wrist + .06f*axis + carried;
+        input[4] = wrist + .09f*axis + carried;
+        for (int i = 0; i < 5; ++i) hand.Points[i] = track[i].Original(input[i]);
+        hand.PreparePhotoHands(track);
+        for (int i = 0; i < 5; ++i) input[i] = track[i].ApplySource(hand.Points[i], shift);
+        Check(Vector3.Distance(input[4], wrist + .09f*axis + shift) < 1e-5f);
+    }
+    Check(track[4].TryRestore(input[4], out var tip) && Vector3.Distance(tip, input[4]-shift)<1e-5f);
+}
 Console.WriteLine("Xela Forma checks passed.");

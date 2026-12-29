@@ -37,11 +37,184 @@ internal struct Sample
 {
     private Vector3 source, written;
     private bool active;
+    public bool Active => active;
+    public Vector3 Source => source;
+    public Vector3 Offset => written - source;
+    public Vector3 Original(Vector3 current) => active && current == written ? source : current;
 
-    public Vector3 Apply(Vector3 current, Vector3 delta)
+    public bool TryRestore(Vector3 current, out Vector3 original)
     {
-        if (!active || current != written) source = current;
+        bool unchanged = active && current == written;
+        original = unchanged ? source : current;
+        active = false;
+        return unchanged;
+    }
+
+    public Vector3 Apply(Vector3 current, Vector3 delta) => ApplySource(Original(current), delta);
+
+    public Vector3 ApplySource(Vector3 baseline, Vector3 delta)
+    {
+        source = baseline;
         active = delta != Vector3.Zero;
         return written = source + delta;
     }
+}
+
+[Serializable]
+public readonly record struct Lengths(float Torso, float Neck, float Legs, float Tail)
+{
+    public const float NeckMax = .02f, LegMax = 10, TailMax = 50;
+    private static float Limit(float x, float max) => float.IsFinite(x) ? Math.Clamp(x, 0, max) : 0;
+    public Lengths Safe() => new(Extension.Clamp(Torso), Limit(Neck, NeckMax),
+        Limit(Legs, LegMax), Limit(Tail, TailMax));
+}
+
+// Resolve names once per skeleton. Each edge receives only its own extra length.
+// Parent offsets then propagate once, including to accessory branches.
+internal sealed class Chain
+{
+    private readonly int[] ids;
+    public bool Available => ids.Length >= 2;
+    public Chain(string[] names, short[] parents, params string[] keys)
+    {
+        ids = Array.ConvertAll(keys, k => Array.IndexOf(names, k));
+        for (int i = 0; i < ids.Length; i++)
+            if (ids[i] < 0 || (i > 0 && parents[ids[i]] != ids[i - 1]))
+            {
+                ids = [];
+                return;
+            }
+    }
+
+    // Read all directions from the same live pose. Mixing restored and live
+    // endpoints can kink the chain when a pose tool rewrites just one joint.
+    public bool NormalizeSegments(Vector3[] live, Vector3[] points, float[] lengths, bool capture)
+    {
+        Span<Vector3> edges = stackalloc Vector3[ids.Length - 1];
+        for (int i = 0; i < edges.Length; i++)
+        {
+            var edge = live[ids[i+1]] - live[ids[i]];
+            float size = edge.Length();
+            if (!float.IsFinite(size) || size < .00001f) return false;
+            if (capture) lengths[i] = size;
+            edges[i] = edge * (lengths[i] / size);
+        }
+        for (int i = 0; i < edges.Length; i++)
+            points[ids[i+1]] = points[ids[i]] + edges[i];
+        return true;
+    }
+
+    public Vector3 SpanOf(Vector3[] p) => p[ids[^1]] - p[ids[0]];
+
+    public void Stretch(Vector3[] p, Vector3[] offsets, float fraction)
+    {
+        for (int i = 1; i < ids.Length; i++)
+            offsets[ids[i]] += (p[ids[i]] - p[ids[i-1]]) * fraction;
+    }
+}
+
+internal sealed class Rig
+{
+    private readonly short[] parent;
+    private readonly int hipsRoot;
+    private readonly int[] handJoints;
+    private readonly Chain neck, left, right, tail;
+    private readonly float[] tailLengths = new float[4];
+    private bool tailLocked;
+    public readonly int Spine;
+    public readonly Vector3[] Points, Delta;
+    public bool HasLegs => hipsRoot >= 0 && left.Available && right.Available;
+    public bool HasTail => tail.Available;
+    public bool HasNeck => neck.Available;
+
+    public Rig(string[] names, short[] parents)
+    {
+        parent = parents;
+        // Only the wrist and finger chains. Exclude weapon and prop attachments.
+        var joints = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < names.Length; ++i)
+        {
+            string name = names[i];
+            if (parents[i] < 0 || parents[i] >= i) continue;
+            if (name is "j_te_l" or "j_te_r" ||
+                (joints.Contains(parents[i]) && IsFinger(name))) joints.Add(i);
+        }
+        handJoints = joints.ToArray();
+        Spine = Array.IndexOf(names, "j_sebo_b");
+        hipsRoot = Array.IndexOf(names, "n_hara");
+        neck = new(names, parent, "j_kubi", "j_kao");
+        left = new(names, parent, "j_asi_a_l", "j_asi_b_l", "j_asi_c_l", "j_asi_d_l");
+        right = new(names, parent, "j_asi_a_r", "j_asi_b_r", "j_asi_c_r", "j_asi_d_r");
+        tail = new(names, parent, "n_sippo_a", "n_sippo_b", "n_sippo_c", "n_sippo_d", "n_sippo_e");
+        Points = new Vector3[names.Length];
+        Delta = new Vector3[names.Length];
+    }
+
+    private static bool IsFinger(string name)
+    {
+        if (name.StartsWith("iv_", StringComparison.Ordinal)) name = name[3..];
+        else if (name.StartsWith("j_", StringComparison.Ordinal)) name = name[2..];
+        else return false;
+        return name.Split('_')[0] is "oya" or "hito" or "naka" or "kusu" or "ko";
+    }
+
+    // A pose editor can rewrite just some already-translated joints. For each
+    // changed joint, compare both possible coordinate spaces against the last
+    // unextended segment length. Preserve manual rotations and fresh animation.
+    public void PreparePhotoHands(Sample[] history)
+    {
+        foreach (int i in handJoints)
+        {
+            int p = parent[i];
+            if (!history[i].Active || !history[p].Active || Points[i] == history[i].Source) continue;
+            float length = Vector3.Distance(history[i].Source, history[p].Source);
+            var candidate = Points[i] - history[i].Offset;
+            float rawError = MathF.Abs(Vector3.Distance(Points[i], Points[p]) - length);
+            float correctedError = MathF.Abs(Vector3.Distance(candidate, Points[p]) - length);
+            if (correctedError < .002f && correctedError + .000001f < rawError)
+                Points[i] = candidate;
+        }
+    }
+
+    // Delta is scratch space for the untouched model positions until Calculate.
+    // Normalize once more when returning the slider to zero, then release it.
+    public bool PreparePhotoTail(float percent)
+    {
+        if (!HasTail || (!tailLocked && percent == 0)) return false;
+        if (!tail.NormalizeSegments(Delta, Points, tailLengths, !tailLocked)) return false;
+        tailLocked = percent > 0;
+        return true;
+    }
+
+    public void Calculate(Lengths values, Vector3 inherited, Vector3 torso, bool body)
+    {
+        Array.Clear(Delta);
+        if (body)
+        {
+            Delta[Spine] = torso;
+            if (HasNeck && values.Neck > 0 && neck.SpanOf(Points).Length() is > .0001f and < 1f)
+                neck.Stretch(Points, Delta, values.Neck / neck.SpanOf(Points).Length());
+            if (HasLegs && values.Legs > 0)
+            {
+                float scale = values.Legs / 100;
+                float drop = MathF.Max(-left.SpanOf(Points).Y, -right.SpanOf(Points).Y);
+                if (float.IsFinite(drop) && drop < 3)
+                {
+                    Delta[hipsRoot] += Vector3.UnitY * (scale * MathF.Max(0, drop));
+                    left.Stretch(Points, Delta, scale);
+                    right.Stretch(Points, Delta, scale);
+                }
+            }
+        }
+        if (HasTail && values.Tail > 0) tail.Stretch(Points, Delta, values.Tail / 100);
+        for (int i = 0; i < parent.Length; i++)
+            Delta[i] += parent[i] < 0 ? inherited : Delta[parent[i]];
+    }
+}
+
+internal static class PhotoPolicy
+{
+    public static bool Match(int slot, int expected, string local, string copy) =>
+        slot == expected && !string.IsNullOrWhiteSpace(local) &&
+        string.Equals(local, copy, StringComparison.Ordinal);
 }

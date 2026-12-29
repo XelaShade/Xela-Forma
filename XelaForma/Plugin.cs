@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration;
 using Dalamud.Game.Command;
@@ -16,7 +17,13 @@ public sealed class Settings : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
     public bool Enabled;
+    public bool CarryIntoGPose;
     public float Amount = Extension.Default;
+    public float Neck, Legs, Tail;
+    public Dictionary<string, Lengths> Presets = new();
+
+    internal Lengths Snapshot() => new Lengths(Amount, Neck, Legs, Tail).Safe();
+    internal void Load(Lengths values) => (Amount, Neck, Legs, Tail) = values.Safe();
 }
 
 public sealed class Plugin : IDalamudPlugin
@@ -34,16 +41,24 @@ public sealed class Plugin : IDalamudPlugin
     private Hook<Render>? hook;
     private readonly Settings settings;
     private readonly PoseEditor editor = new();
+    private readonly PoseEditor photo = new(photoMode: true);
+    // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
+    private const int PhotoSlot = 201;
+    private nint photoOwner, photoModel;
     private bool open, applied, fault;
+    private string name = "";
+    private string? pendingDelete;
     private string status = "Disabled";
 
     public Plugin()
     {
         settings = Api.GetPluginConfig() as Settings ?? new Settings();
-        settings.Amount = Extension.Clamp(settings.Amount);
+        settings.Load(settings.Snapshot());
+        settings.Presets ??= new();
         Commands.AddHandler("/xforma", new CommandInfo((_, _) => Toggle()) {
-            HelpMessage = "Open Xela Forma torso controls"
+            HelpMessage = "Open Xela Forma proportions and presets"
         });
+        Api.UiBuilder.DisableGposeUiHide = true;
         Api.UiBuilder.Draw += Draw;
         Api.UiBuilder.OpenConfigUi += Toggle;
         Api.UiBuilder.OpenMainUi += Toggle;
@@ -68,37 +83,86 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private unsafe void Update(float amount)
+    private unsafe bool Update(Lengths values)
     {
         var actor = Objects.LocalPlayer;
-        if (actor == null || !Client.IsLoggedIn) { status = "Waiting for login"; return; }
-        if (Client.IsGPosing)
+        if (actor == null || !Client.IsLoggedIn) { status = "Waiting for login"; return false; }
+        var player = (GameObject*)actor.Address;
+        if (player == null || player->DrawObject == null) { status = "Waiting for model"; return false; }
+        editor.Update((CharacterBase*)player->DrawObject, values);
+        status = editor.Status;
+        return true;
+    }
+
+    private void ForgetPhoto()
+    {
+        photoOwner = photoModel = 0;
+        photo.Clear();
+    }
+
+    private unsafe void UpdatePhoto(bool enable)
+    {
+        if (!enable && photoOwner == 0) { status = "Paused in GPose"; return; }
+        var copy = Objects[PhotoSlot];
+        if (copy == null || copy.Address == 0 || copy.ObjectIndex != PhotoSlot)
         {
-            status = "Paused in GPose to protect manual edits";
+            status = "GPose 201 | Waiting for actor";
             return;
         }
-        var player = (GameObject*)actor.Address;
-        if (player == null || player->DrawObject == null) { status = "Waiting for model"; return; }
-        editor.Update((CharacterBase*)player->DrawObject, amount);
-        status = editor.Status;
+        var model = (CharacterBase*)((GameObject*)copy.Address)->DrawObject;
+        if (model == null) { status = "GPose 201 | Waiting for model"; return; }
+        if (photoOwner != 0 && (photoOwner != copy.Address || photoModel != (nint)model))
+            ForgetPhoto();
+
+        if (!enable)
+        {
+            if (photoOwner != 0) photo.RestorePhoto(model);
+            ForgetPhoto();
+            status = "Paused in GPose";
+            return;
+        }
+        var local = Objects.LocalPlayer;
+        if (local == null) { status = "GPose | Waiting for local player"; return; }
+        if (!PhotoPolicy.Match(copy.ObjectIndex, PhotoSlot, local.Name.TextValue, copy.Name.TextValue))
+        {
+            if (photoOwner != 0) photo.RestorePhoto(model);
+            ForgetPhoto();
+            status = "GPose 201 | Player name mismatch";
+            return;
+        }
+
+        photoOwner = copy.Address;
+        photoModel = (nint)model;
+        // Keep the offset through skeleton finalization. Sample tracks our last
+        // write so a frozen pose is always recomputed from the original position.
+        photo.Update(model, settings.Snapshot());
+        status = photo.Status == "Active" ? "GPose 201 | Applied" : photo.Status;
+    }
+
+    private void StopAfterError(Exception e)
+    {
+        fault = true;
+        settings.Enabled = false;
+        status = "Paused after an error. See /xllog.";
+        Log.Error(e, "Xela Forma stopped processing poses");
     }
 
     private nint OnRender(nint a, nint b, nint c, int d)
     {
-        if (!fault && (settings.Enabled || applied))
+        if (!fault && (settings.Enabled || applied || photoOwner != 0))
         {
             try
             {
-                Update(settings.Enabled ? settings.Amount : 0);
-                applied = settings.Enabled;
+                if (Client.IsGPosing)
+                    UpdatePhoto(settings.Enabled && settings.CarryIntoGPose);
+                else
+                {
+                    if (photoOwner != 0) ForgetPhoto();
+                    if (Update(settings.Enabled ? settings.Snapshot() : default))
+                        applied = settings.Enabled;
+                }
             }
-            catch (Exception e)
-            {
-                fault = true;
-                settings.Enabled = false;
-                status = "Paused after an error. See /xllog.";
-                Log.Error(e, "Xela Forma stopped processing poses");
-            }
+            catch (Exception e) { StopAfterError(e); }
         }
         return hook!.Original(a, b, c, d);
     }
@@ -112,26 +176,103 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Torso extension   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.4   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
-            ImGui.SetNextItemWidth(240);
-            ImGui.SliderFloat("Spine B", ref settings.Amount, 0f, Extension.Max, "%.3f");
-            settings.Amount = Extension.Clamp(settings.Amount);
-            ImGui.TextUnformatted(status);
-            ImGui.TextUnformatted("Adds to Customize+. Set its Spine B offset to zero");
-            ImGui.TextUnformatted("if you want only Forma's extension.");
-            if (ImGui.Button("Save")) Api.SavePluginConfig(settings);
-            ImGui.SameLine();
-            if (ImGui.Button("Reset"))
+            ImGui.TextUnformatted(fault || settings.Enabled ? status : "Disabled");
+            if (!ImGui.BeginTabBar("FormaTabs")) return;
+            try
             {
-                settings.Enabled = false;
-                settings.Amount = Extension.Default;
-                Api.SavePluginConfig(settings);
+                if (ImGui.BeginTabItem("Proportions"))
+                {
+                    try { DrawProportions(); }
+                    finally { ImGui.EndTabItem(); }
+                }
+                if (ImGui.BeginTabItem("Settings"))
+                {
+                    try
+                    {
+                        if (ImGui.Checkbox("Carry proportions into GPose", ref settings.CarryIntoGPose))
+                            Api.SavePluginConfig(settings);
+                        ImGui.TextUnformatted("Uses your current sliders on your GPose copy only.");
+                        ImGui.TextUnformatted("Turn off if a posing tool already includes the offsets.");
+                    }
+                    finally { ImGui.EndTabItem(); }
+                }
             }
+            finally { ImGui.EndTabBar(); }
         }
         finally { ImGui.End(); }
+    }
+
+    private void DrawProportions()
+    {
+        Slider("Spine B", ref settings.Amount, Extension.Max);
+        Slider("Neck", ref settings.Neck, Lengths.NeckMax);
+        Slider("Legs (%)", ref settings.Legs, Lengths.LegMax);
+        Slider("Tail (%)", ref settings.Tail, Lengths.TailMax);
+        ImGui.TextUnformatted("Offsets add to Customize+. Avoid doubling the same edit.");
+        if (ImGui.Button("Save settings")) Api.SavePluginConfig(settings);
+        ImGui.SameLine();
+        if (ImGui.Button("Zero all")) settings.Load(default);
+        ImGui.SameLine();
+        if (ImGui.Button("Reset"))
+        {
+            settings.Enabled = false;
+            settings.Load(new(Extension.Default, 0, 0, 0));
+            Api.SavePluginConfig(settings);
+        }
+        DrawPresets();
+    }
+
+    private static void Slider(string label, ref float value, float max)
+    {
+        ImGui.SetNextItemWidth(240);
+        ImGui.SliderFloat(label, ref value, 0f, max, max >= 1 ? "%.1f" : "%.3f");
+        value = float.IsFinite(value) ? Math.Clamp(value, 0, max) : 0;
+    }
+
+    private void DrawPresets()
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Presets   /   Four sliders only");
+        ImGui.SetNextItemWidth(240);
+        if (ImGui.BeginCombo("Saved", "Select to preview"))
+        {
+            try
+            {
+                foreach (var entry in settings.Presets)
+                {
+                    if (!ImGui.Selectable(entry.Key)) continue;
+                    name = entry.Key;
+                    pendingDelete = null;
+                    settings.Load(entry.Value);
+                }
+            }
+            finally { ImGui.EndCombo(); }
+        }
+        ImGui.SetNextItemWidth(240);
+        if (ImGui.InputText("Name", ref name, 64)) pendingDelete = null;
+        string key = name.Trim();
+        if (key.Length == 0 || key.Contains("##")) return;
+        bool exists = settings.Presets.ContainsKey(key);
+        if (ImGui.Button(exists ? "Overwrite preset" : "Save new preset"))
+        {
+            settings.Presets[key] = settings.Snapshot();
+            pendingDelete = null;
+            Api.SavePluginConfig(settings);
+        }
+        if (!exists) return;
+        ImGui.SameLine();
+        if (ImGui.Button(pendingDelete == key ? "Confirm delete" : "Delete"))
+        {
+            if (pendingDelete != key) { pendingDelete = key; return; }
+            settings.Presets.Remove(key);
+            pendingDelete = null;
+            name = "";
+            Api.SavePluginConfig(settings);
+        }
     }
 
     public void Dispose()
@@ -141,7 +282,11 @@ public sealed class Plugin : IDalamudPlugin
         Api.UiBuilder.OpenMainUi -= Toggle;
         Commands.RemoveHandler("/xforma");
         hook?.Disable();
-        try { if (applied && !fault) Update(0); }
+        try
+        {
+            if (Client.IsGPosing && photoOwner != 0) UpdatePhoto(false);
+            if (applied && !fault && !Client.IsGPosing) Update(default);
+        }
         finally { hook?.Dispose(); }
     }
 }
