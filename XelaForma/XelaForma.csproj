@@ -1,10 +1,11 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.2.4.0</Version>
+    <Version>0.2.4.1</Version>
     <Author>XelaShade</Author>
     <Name>Xela Forma</Name>
     <Punchline>Adjust your character's proportions with /xforma.</Punchline>
     <Description>Experimental local torso, neck, leg and tail extensions with named presets. Start with a small offset. No dependency on Customize+ or Penumbra.</Description>
+    <IconUrl>https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png</IconUrl>
     <RepoUrl>https://github.com/XelaShade/Xela-Forma</RepoUrl>
     <Tags>appearance;torso;posing</Tags>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

@@ -1,4 +1,4 @@
-name: Publish Xela Forma v0.2.4
+name: Publish Xela Forma v0.2.4.1
 on:
   push:
     branches: [main]
@@ -6,46 +6,54 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-  actions: read
 concurrency: forma-release
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Download the tested Windows build
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Check hierarchy and translation
+        run: dotnet run --project Tests/Tests.csproj -c Release
+      - name: Get Dalamud references
+        shell: pwsh
         run: |
-          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18190288211/zip > tested.zip
-          echo '92e2d284c8d910730e52ae4a607e169db362c8f9a7d0ffb455747978174860bb  tested.zip' | sha256sum -c -
-          unzip -q tested.zip -d tested
-      - name: Validate plugin and package at ZIP root
+          Invoke-WebRequest https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile latest.zip
+          Expand-Archive latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev" -Force
+      - name: Build plugin
+        run: dotnet build XelaForma/XelaForma.csproj -c Release
+      - name: Package icon metadata and verify public image
+        shell: pwsh
         run: |
-          set -eu
-          dll=$(find tested -type f -name XelaForma.dll -print -quit)
-          test -s "$dll"
-          dir=$(dirname "$dll")
-          jq -e '.InternalName=="XelaForma" and .AssemblyVersion=="0.2.4.0" and .DalamudApiLevel==15' "$dir/XelaForma.json"
-          jq -e 'length==1 and (.[0] | .InternalName=="XelaForma" and .AssemblyVersion=="0.2.4.0" and .DalamudApiLevel==15 and .DownloadLinkInstall=="https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.4/XelaForma.zip" and .DownloadLinkUpdate==.DownloadLinkInstall)' repo.json
-          zip -j XelaForma.zip "$dll" "$dir/XelaForma.json"
-          unzip -t XelaForma.zip
-          sha256sum XelaForma.zip > SHA256SUMS
-      - name: Publish stable release
+          $dll = Get-ChildItem XelaForma/bin -Recurse -Filter XelaForma.dll | Select-Object -First 1
+          $json = Join-Path $dll.DirectoryName XelaForma.json
+          $manifest = Get-Content $json -Raw | ConvertFrom-Json
+          if ($manifest.AssemblyVersion -ne '0.2.4.1' -or $manifest.InternalName -ne 'XelaForma' -or $manifest.DalamudApiLevel -ne 15) { throw 'Unexpected plugin manifest' }
+          $url = 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png'
+          Invoke-WebRequest $url -OutFile public.png
+          if ((Get-FileHash public.png).Hash -ne (Get-FileHash assets/icon.png).Hash) { throw 'Icon mismatch' }
+          $manifest | Add-Member -Force NoteProperty IconUrl $url
+          $manifest | ConvertTo-Json -Depth 20 | Set-Content $json -Encoding utf8NoBOM
+          Compress-Archive -LiteralPath @($dll.FullName,$json) -DestinationPath XelaForma.zip
+          "$((Get-FileHash XelaForma.zip).Hash.ToLower())  XelaForma.zip" | Set-Content SHA256SUMS
+      - name: Publish icon update and verify public package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v0.2.4 >/dev/null 2>&1; then
-            gh release create v0.2.4 XelaForma.zip SHA256SUMS --target "$GITHUB_SHA" --title "Xela Forma v0.2.4" --notes-file RELEASE.md --latest
+          tag=v0.2.4.1
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" XelaForma.zip SHA256SUMS --target "$GITHUB_SHA" --title "Xela Forma v0.2.4.1" --notes "Adds the Xela Forma icon to the Dalamud installer. No changes to sliders, presets or GPose behavior. Existing users can update through /xlplugins." --latest
           fi
-          gh release view v0.2.4 --json url,isDraft,isPrerelease,assets
-      - name: Check public feed and ZIP without credentials
-        run: |
-          curl -fsSL --retry 5 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json' -o public.json
-          diff -u repo.json public.json
-          curl -fsSL --retry 5 "$(jq -r '.[0].DownloadLinkInstall' public.json)" -o public.zip
+          curl -fsSL --retry 5 'https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.4.1/XelaForma.zip' -o public.zip
           unzip -t public.zip
-          for f in XelaForma.dll XelaForma.json; do
-            unzip -p public.zip "$f" | cmp - "$(find tested -name "$f" -print -quit)"
-          done
+          unzip -p public.zip XelaForma.json | jq -e '.IconUrl == "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png" and .AssemblyVersion == "0.2.4.1"'
+          if grep -q '0.2.4.1' repo.json; then
+            curl -fsSL --retry 5 "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json?rev=$GITHUB_SHA" -o feed.json
+            jq -e '.[0] | .IconUrl == "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png" and .AssemblyVersion == "0.2.4.1" and .DownloadLinkInstall == .DownloadLinkUpdate' feed.json
+          fi
