@@ -112,4 +112,30 @@ for (int frame = 0; frame <= 1000; ++frame)
 }
 Check(!chainRig.PreparePhotoTail(0));
 Check(live[4].X > .3f);
+
+// One wrist remains frozen while the pose editor rotates translated fingers.
+// Alternate with fresh animation, then remove the effect.
+foreach (var side in new[] { "l", "r" })
+foreach (var digit in new[] { "oya", "hito", "naka", "kusu", "ko" })
+{
+    var hand = new Rig(["j_sebo_b", "j_ude_b_"+side, "j_te_"+side,
+        $"j_{digit}_a_{side}", $"j_{digit}_b_{side}"], [-1,0,1,2,3]);
+    var track = new Sample[5];
+    var shift = .119f*y;
+    Vector3[] input = [default, default, .2f*Vector3.UnitX, .26f*Vector3.UnitX, .29f*Vector3.UnitX];
+    for (int i = 0; i < 5; ++i) input[i] = track[i].Apply(input[i], shift);
+    for (int frame = 1; frame <= 1000; ++frame)
+    {
+        var axis = Vector3.Transform(Vector3.UnitX, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, frame*.003f));
+        var wrist = .2f*Vector3.UnitX;
+        var carried = frame % 2 == 0 ? shift : Vector3.Zero;
+        input[3] = wrist + .06f*axis + carried;
+        input[4] = wrist + .09f*axis + carried;
+        for (int i = 0; i < 5; ++i) hand.Points[i] = track[i].Original(input[i]);
+        hand.PreparePhotoHands(track);
+        for (int i = 0; i < 5; ++i) input[i] = track[i].ApplySource(hand.Points[i], shift);
+        Check(Vector3.Distance(input[4], wrist + .09f*axis + shift) < 1e-5f);
+    }
+    Check(track[4].TryRestore(input[4], out var tip) && Vector3.Distance(tip, input[4]-shift)<1e-5f);
+}
 Console.WriteLine("Xela Forma checks passed.");

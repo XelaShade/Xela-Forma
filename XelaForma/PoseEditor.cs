@@ -140,6 +140,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             part.Rig.Points[j] = part.History[j].Original(live);
             if (photoMode && part.Rig.HasTail) part.Rig.Delta[j] = live;
         }
+        if (photoMode) part.Rig.PreparePhotoHands(part.History);
         if (photoMode) part.Rig.PreparePhotoTail(tailPercent);
     }
 

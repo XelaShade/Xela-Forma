@@ -176,7 +176,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.3   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.4   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;

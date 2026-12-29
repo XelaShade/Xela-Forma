@@ -49,3 +49,7 @@ Test Brio and Ktisis separately with a saved pose. Enter GPose, freeze for 30 se
 ### GPose tail length in 0.2.3
 
 Start from an unfrozen pose. With tail extension active, Forma remembers the four segment lengths on the current rig and follows the live direction of each segment. Repeated freeze cycles should keep the same length. Set Tail to zero before manually changing segment lengths, then re-enable it to capture the new baseline. A redraw can rebuild the rig and reset the baseline. Overworld animation keeps its previous behavior.
+
+### GPose hand test in 0.2.4
+
+With Spine B at 0.050 and Legs at 8.5%, toggle Ktisis posing with hands clasped. Check each finger, rotate a joint, and toggle again. Forma now checks for an existing translation on rewritten hand joints before applying the lift. This heuristic can be ambiguous for manually translated joints. Compare with carry disabled in a fresh GPose session if distortion persists.

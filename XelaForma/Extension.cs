@@ -38,6 +38,8 @@ internal struct Sample
     private Vector3 source, written;
     private bool active;
     public bool Active => active;
+    public Vector3 Source => source;
+    public Vector3 Offset => written - source;
     public Vector3 Original(Vector3 current) => active && current == written ? source : current;
 
     public bool TryRestore(Vector3 current, out Vector3 original)
@@ -115,6 +117,7 @@ internal sealed class Rig
 {
     private readonly short[] parent;
     private readonly int hipsRoot;
+    private readonly int[] handJoints;
     private readonly Chain neck, left, right, tail;
     private readonly float[] tailLengths = new float[4];
     private bool tailLocked;
@@ -127,6 +130,16 @@ internal sealed class Rig
     public Rig(string[] names, short[] parents)
     {
         parent = parents;
+        // Only the wrist and finger chains. Exclude weapon and prop attachments.
+        var joints = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < names.Length; ++i)
+        {
+            string name = names[i];
+            if (parents[i] < 0 || parents[i] >= i) continue;
+            if (name is "j_te_l" or "j_te_r" ||
+                (joints.Contains(parents[i]) && IsFinger(name))) joints.Add(i);
+        }
+        handJoints = joints.ToArray();
         Spine = Array.IndexOf(names, "j_sebo_b");
         hipsRoot = Array.IndexOf(names, "n_hara");
         neck = new(names, parent, "j_kubi", "j_kao");
@@ -135,6 +148,32 @@ internal sealed class Rig
         tail = new(names, parent, "n_sippo_a", "n_sippo_b", "n_sippo_c", "n_sippo_d", "n_sippo_e");
         Points = new Vector3[names.Length];
         Delta = new Vector3[names.Length];
+    }
+
+    private static bool IsFinger(string name)
+    {
+        if (name.StartsWith("iv_", StringComparison.Ordinal)) name = name[3..];
+        else if (name.StartsWith("j_", StringComparison.Ordinal)) name = name[2..];
+        else return false;
+        return name.Split('_')[0] is "oya" or "hito" or "naka" or "kusu" or "ko";
+    }
+
+    // A pose editor can rewrite just some already-translated joints. For each
+    // changed joint, compare both possible coordinate spaces against the last
+    // unextended segment length. Preserve manual rotations and fresh animation.
+    public void PreparePhotoHands(Sample[] history)
+    {
+        foreach (int i in handJoints)
+        {
+            int p = parent[i];
+            if (!history[i].Active || !history[p].Active || Points[i] == history[i].Source) continue;
+            float length = Vector3.Distance(history[i].Source, history[p].Source);
+            var candidate = Points[i] - history[i].Offset;
+            float rawError = MathF.Abs(Vector3.Distance(Points[i], Points[p]) - length);
+            float correctedError = MathF.Abs(Vector3.Distance(candidate, Points[p]) - length);
+            if (correctedError < .002f && correctedError + .000001f < rawError)
+                Points[i] = candidate;
+        }
     }
 
     // Delta is scratch space for the untouched model positions until Calculate.
