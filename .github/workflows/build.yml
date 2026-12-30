@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-2025
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
@@ -15,12 +15,11 @@ jobs:
       - name: Check hierarchy and translation
         run: dotnet run --project Tests/Tests.csproj -c Release
       - name: Get Dalamud references
-        shell: pwsh
         run: |
-          Invoke-WebRequest https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile latest.zip
-          Expand-Archive latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev" -Force
+          curl -fsSL --retry 3 https://goatcorp.github.io/dalamud-distrib/latest.zip -o latest.zip
+          unzip -q latest.zip -d "$HOME/.xlcore/dalamud/Hooks/dev"
       - name: Build plugin
-        run: dotnet build XelaForma/XelaForma.csproj -c Release
+        run: dotnet build XelaForma/XelaForma.csproj -c Release -p:EnableWindowsTargeting=true
       - uses: actions/upload-artifact@v4
         with:
           name: XelaForma-dev
