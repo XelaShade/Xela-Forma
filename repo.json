@@ -3,7 +3,7 @@
     "Author": "XelaShade",
     "Name": "Xela Forma",
     "InternalName": "XelaForma",
-    "AssemblyVersion": "0.2.7.0",
+    "AssemblyVersion": "0.2.8.0",
     "Punchline": "Adjust your character's proportions with /xforma.",
     "Description": "Adjust proportions, position and curve your tail, toggle tail visibility, and share presets as JSON. Optional GPose carry. Local character only.",
     "RepoUrl": "https://github.com/XelaShade/Xela-Forma",
@@ -16,12 +16,12 @@
       "posing",
       "torso"
     ],
-    "LastUpdate": 1798664408,
+    "LastUpdate": 1798671361,
     "DownloadCount": 0,
     "LoadPriority": 0,
-    "DownloadLinkInstall": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.7.0/XelaForma.zip",
-    "DownloadLinkUpdate": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.7.0/XelaForma.zip",
-    "DownloadLinkTesting": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.7.0/XelaForma.zip",
+    "DownloadLinkInstall": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.8.0/XelaForma.zip",
+    "DownloadLinkUpdate": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.8.0/XelaForma.zip",
+    "DownloadLinkTesting": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.8.0/XelaForma.zip",
     "IconUrl": "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png"
   }
 ]
