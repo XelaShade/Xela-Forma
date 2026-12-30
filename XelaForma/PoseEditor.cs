@@ -170,8 +170,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             if (hide || part.Scales[j].Active)
             {
                 ref var s = ref pose->ModelPose.Data[j].Scale;
-                var original = part.Scales[j].Original(new Vector3(s.X,s.Y,s.Z));
-                var scale = part.Scales[j].ApplySource(original, hide ? original * Rig.Tiny - original : default);
+                var scale = part.Scales[j].TailScale(new Vector3(s.X,s.Y,s.Z), hide);
                 s.X = scale.X;
                 s.Y = scale.Y;
                 s.Z = scale.Z;

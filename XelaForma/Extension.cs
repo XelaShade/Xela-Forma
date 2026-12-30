@@ -52,6 +52,12 @@ internal struct Sample
 
     public Vector3 Apply(Vector3 current, Vector3 delta) => ApplySource(Original(current), delta);
 
+    public Vector3 TailScale(Vector3 current, bool hide)
+    {
+        var original = Original(current);
+        return ApplySource(original, hide ? original * Rig.Tiny - original : default);
+    }
+
     public Vector3 ApplySource(Vector3 baseline, Vector3 delta)
     {
         source = baseline;

@@ -167,4 +167,17 @@ for (int frame=0; frame<1000; ++frame)
 }
 partial.Calculate(hidden,default,default,false);
 Check(!partial.Hidden && partial.Delta[1]==default);
+var scaleSample = new Sample();
+var customScale = new Vector3(.7f,1.25f,1.4f);
+var renderScale = customScale;
+for (int i=0; i<1000; ++i)
+{
+    renderScale = scaleSample.TailScale(renderScale, true);
+    Check(Vector3.Distance(renderScale, customScale * Rig.Tiny)<1e-6f);
+}
+Check(scaleSample.TailScale(renderScale,false)==customScale);
+renderScale = scaleSample.TailScale(customScale,true);
+Check(scaleSample.TryRestore(renderScale,out var unhidden) && unhidden == customScale);
+scaleSample.TailScale(customScale,true);
+Check(scaleSample.TailScale(Vector3.One,false)==Vector3.One);
 Console.WriteLine("Xela Forma checks passed.");
