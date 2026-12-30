@@ -312,6 +312,12 @@ internal sealed class Rig
 
 internal static class PhotoPolicy
 {
+    public static bool YieldPose(bool manual, bool available, Func<bool> isPosing)
+    {
+        if (manual) return true;
+        return available && isPosing();
+    }
+
     public static bool Match(int slot, int expected, string local, string copy) =>
         slot == expected && !string.IsNullOrWhiteSpace(local) &&
         string.Equals(local, copy, StringComparison.Ordinal);

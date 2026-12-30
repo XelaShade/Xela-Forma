@@ -47,8 +47,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PoseEditor photo = new(photoMode: true);
     // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
     private const int PhotoSlot = 201;
+    private readonly Dalamud.Plugin.Ipc.ICallGateSubscriber<bool> posing;
     private nint photoOwner, photoModel;
-    private bool open, applied, fault;
+    private bool open, applied, fault, pausePhoto;
+    private readonly Func<bool> queryPosing;
     private readonly FileDialogManager files = new();
     private string fileMessage = "";
     private string? replacePath;
@@ -60,6 +62,8 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin()
     {
+        posing = Api.GetIpcSubscriber<bool>("Ktisis.IsPosing");
+        queryPosing = () => posing.InvokeFunc();
         settings = Api.GetPluginConfig() as Settings ?? new Settings();
         settings.Load(settings.Snapshot());
         settings.Presets ??= new();
@@ -111,6 +115,21 @@ public sealed class Plugin : IDalamudPlugin
     private unsafe void UpdatePhoto(bool enable)
     {
         if (!enable && photoOwner == 0) { status = "Paused in GPose"; return; }
+        // Leave the captured pose alone, including the tail rotations and scales.
+        // Retain our history so unfreezing the same buffer cannot stack changes.
+        try
+        {
+            if (PhotoPolicy.YieldPose(pausePhoto, posing.HasFunction, queryPosing))
+            {
+                status = pausePhoto ? "GPose | Manually paused" : "GPose | Ktisis controls pose";
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            status = "GPose | Ktisis unavailable, paused";
+            return;
+        }
         var copy = Objects[PhotoSlot];
         if (copy == null || copy.Address == 0 || copy.ObjectIndex != PhotoSlot)
         {
@@ -165,6 +184,7 @@ public sealed class Plugin : IDalamudPlugin
                     UpdatePhoto(settings.Enabled && settings.CarryIntoGPose);
                 else
                 {
+                    pausePhoto = false;
                     if (photoOwner != 0) ForgetPhoto();
                     if (Update(settings.Enabled ? settings.Snapshot() : default))
                         applied = settings.Enabled;
@@ -185,7 +205,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.7   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.8   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
@@ -204,7 +224,9 @@ public sealed class Plugin : IDalamudPlugin
                     {
                         if (ImGui.Checkbox("Carry proportions into GPose", ref settings.CarryIntoGPose))
                             Api.SavePluginConfig(settings);
-                        ImGui.TextUnformatted("Uses your current sliders on your GPose copy only.");
+                        ImGui.TextUnformatted("Pauses pose edits while Ktisis posing is enabled.");
+                        if (Client.IsGPosing)
+                            ImGui.Checkbox("Pause Forma writes for this GPose", ref pausePhoto);
                         ImGui.TextUnformatted("Turn off if a posing tool already includes the offsets.");
                     }
                     finally { ImGui.EndTabItem(); }

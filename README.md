@@ -18,7 +18,9 @@ https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json
 
 If you tested a development DLL, disable that copy before installing. The public build targets Dalamud API 15. This is an independent third-party plugin. Game updates may require a new build.
 
-[Release notes](https://github.com/XelaShade/Xela-Forma/releases/tag/v0.2.7.0) · [Report a bug](https://github.com/XelaShade/Xela-Forma/issues)
+[Release notes](https://github.com/XelaShade/Xela-Forma/releases/tag/v0.2.8.0) · [Report a bug](https://github.com/XelaShade/Xela-Forma/issues)
+
+When Ktisis reports that posing is active, Forma pauses edits to the GPose actor. Look for **GPose | Ktisis controls pose**. If your Ktisis version does not report its status, select **Settings → Pause Forma writes for this GPose** before enabling posing. This checkbox resets on exit.
 
 ## Share a preset
 

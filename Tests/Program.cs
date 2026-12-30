@@ -248,4 +248,19 @@ try
     catch(System.IO.InvalidDataException) { }
 }
 finally { System.IO.File.Delete(tempFile); }
+// Ktisis off or absent must not change the existing Brio path.
+Check(!PhotoPolicy.YieldPose(false,false,()=>throw new Exception("Missing provider queried")));
+Check(!PhotoPolicy.YieldPose(false,true,()=>false));
+Check(PhotoPolicy.YieldPose(true,false,()=>throw new Exception("Manual pause ignored")));
+var captured = new Lengths(.036f,0,9.1f,0,.075f,-.013f,false,56.6f);
+int writes = 0;
+for (int frame=0;frame<1002;frame++)
+{
+    bool ktisis = frame>0 && frame<=1000;
+    if (PhotoPolicy.YieldPose(false,true,()=>ktisis)) continue;
+    Check(!ktisis);
+    rig.Calculate(captured,default,lift,true);
+    writes++;
+}
+Check(writes==2);
 Console.WriteLine("Xela Forma checks passed.");
