@@ -42,6 +42,9 @@ internal struct Sample
     public Vector3 Offset => written - source;
     public Vector3 Original(Vector3 current) => active && current == written ? source : current;
 
+    public Vector3 PhotoOriginal(Vector3 live) =>
+        active && Vector3.DistanceSquared(live, written) < 1e-10f ? source : live;
+
     public bool TryRestore(Vector3 current, out Vector3 original)
     {
         bool unchanged = active && current == written;
@@ -72,9 +75,10 @@ internal struct RotationSample
     private Quaternion source, written;
     public bool Active { get; private set; }
 
-    public Quaternion Apply(Quaternion live, Quaternion turn)
+    public Quaternion Apply(Quaternion live, Quaternion turn, bool photo = false)
     {
-        source = Active && (live == written || live == -written) ? source : live;
+        source = Active && (live == written || live == -written ||
+            (photo && MathF.Min((live-written).LengthSquared(), (live+written).LengthSquared()) < 1e-10f)) ? source : live;
         Active = turn != Quaternion.Identity && source.LengthSquared() is > .95f and < 1.05f;
         return written = Active ? Quaternion.Normalize(turn * source) : source;
     }
@@ -185,7 +189,8 @@ internal sealed class Rig
     private readonly int[] handJoints;
     private readonly Chain neck, left, right, tail;
     private readonly float[] tailLengths = new float[4];
-    private bool tailLocked;
+    private bool tailLocked, legsLocked;
+    private readonly float[] leftRest = new float[3], rightRest = new float[3];
     public readonly int Spine, Pelvis, TailRoot;
     public readonly bool[] TailBranch;
     public bool Hidden, Curved;
@@ -252,6 +257,17 @@ internal sealed class Rig
 
     // Delta is scratch space for the untouched model positions until Calculate.
     // Normalize once more when returning the slider to zero, then release it.
+    // Reconstruct from live directions and pre-extension lengths. A pose
+    // round-trip can rotate or round every joint while retaining our scale.
+    public bool PreparePhotoLegs(float percent)
+    {
+        if (!HasLegs || (!legsLocked && percent == 0)) return false;
+        if (!left.NormalizeSegments(Delta, Points, leftRest, !legsLocked) ||
+            !right.NormalizeSegments(Delta, Points, rightRest, !legsLocked)) return false;
+        legsLocked = percent > 0;
+        return true;
+    }
+
     public bool PreparePhotoTail(float percent)
     {
         if (!HasTail || (!tailLocked && percent == 0)) return false;

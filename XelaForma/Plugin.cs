@@ -47,6 +47,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PoseEditor photo = new(photoMode: true);
     // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
     private const int PhotoSlot = 201;
+    private readonly Dalamud.Plugin.Ipc.ICallGateSubscriber<bool> posing;
     private nint photoOwner, photoModel;
     private bool open, applied, fault;
     private readonly FileDialogManager files = new();
@@ -60,6 +61,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin()
     {
+        posing = Api.GetIpcSubscriber<bool>("Ktisis.IsPosing");
         settings = Api.GetPluginConfig() as Settings ?? new Settings();
         settings.Load(settings.Snapshot());
         settings.Presets ??= new();
@@ -111,6 +113,21 @@ public sealed class Plugin : IDalamudPlugin
     private unsafe void UpdatePhoto(bool enable)
     {
         if (!enable && photoOwner == 0) { status = "Paused in GPose"; return; }
+        // Leave the captured pose alone, including the tail rotations and scales.
+        // Retain our history so unfreezing the same buffer cannot stack changes.
+        try
+        {
+            if (posing.HasFunction && posing.InvokeFunc())
+            {
+                status = "GPose | Ktisis controls pose";
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            status = "GPose | Ktisis unavailable, paused";
+            return;
+        }
         var copy = Objects[PhotoSlot];
         if (copy == null || copy.Address == 0 || copy.ObjectIndex != PhotoSlot)
         {
@@ -185,7 +202,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.7   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.8 test   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
@@ -204,7 +221,7 @@ public sealed class Plugin : IDalamudPlugin
                     {
                         if (ImGui.Checkbox("Carry proportions into GPose", ref settings.CarryIntoGPose))
                             Api.SavePluginConfig(settings);
-                        ImGui.TextUnformatted("Uses your current sliders on your GPose copy only.");
+                        ImGui.TextUnformatted("Pauses pose edits while Ktisis posing is enabled.");
                         ImGui.TextUnformatted("Turn off if a posing tool already includes the offsets.");
                     }
                     finally { ImGui.EndTabItem(); }
