@@ -18,7 +18,13 @@ https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json
 
 If you tested a development DLL, disable that copy before installing. The public build targets Dalamud API 15. This is an independent third-party plugin. Game updates may require a new build.
 
-[Release notes](https://github.com/XelaShade/Xela-Forma/releases/tag/v0.2.4) · [Report a bug](https://github.com/XelaShade/Xela-Forma/issues)
+[Release notes](https://github.com/XelaShade/Xela-Forma/releases/tag/v0.2.7.0) · [Report a bug](https://github.com/XelaShade/Xela-Forma/issues)
+
+## Share a preset
+
+In `/xforma` choose a saved preset or adjust the sliders, then choose **Export JSON**. Send the resulting file to another player. Only the current proportions, tail placement, curve and visibility are included. Character names, the preset library, enablement and GPose preferences stay private.
+
+Choose **Import JSON** to preview a file. Enable Forma to see it. Use **Undo import** to go back, **Save settings** to keep the current values or enter a name and click **Save new preset** to add it to your list. Importing does not replace saved presets. Files from other plugins are unsupported.
 
 ## How it works
 

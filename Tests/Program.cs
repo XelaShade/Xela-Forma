@@ -219,4 +219,33 @@ cat.Calculate(arc with {HideTail=true}, default, default, true);
 Check(!cat.Curved && Array.TrueForAll(cat.Turns, t=>t==default));
 cat.Calculate(default,default,default,true);
 Check(Array.TrueForAll(cat.Delta, v=>v==default));
+var shared = new Lengths(.026f,.005f,8.1f,15,.1f,-.01f,true,60);
+var encoded = PresetFile.Encode(shared);
+Check(PresetFile.Decode(encoded)==shared);
+Check(PresetFile.Decode(PresetFile.Encode(default))==default);
+foreach (var bad in new[] { "{}", "null", "{", encoded.Replace("XelaForma","Other"),
+    encoded.Replace("\"Version\": 1","\"Version\": 2"), encoded.Replace("\"Curve\": 60","\"Curve\": 999"),
+    encoded.Replace("\"Curve\": 60","\"Curve\": 10, \"Curve\": 60"),
+    encoded.Replace("\"Settings\": {","\"Settings\": {\"Enabled\":true,"),
+    encoded.Replace("\"HideTail\": true,","") })
+{
+    try { PresetFile.Decode(bad); Check(false); }
+    catch (System.IO.InvalidDataException) { }
+    catch (System.Text.Json.JsonException) { }
+}
+var tempFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid()+".json");
+try
+{
+    PresetFile.Write(tempFile, shared, false);
+    Check(PresetFile.Read(tempFile)==shared);
+    try { PresetFile.Write(tempFile, default, false); Check(false); }
+    catch(System.IO.IOException) { }
+    Check(PresetFile.Read(tempFile)==shared);
+    PresetFile.Write(tempFile, default, true);
+    Check(PresetFile.Read(tempFile)==default);
+    System.IO.File.WriteAllText(tempFile,new string(' ', 17000));
+    try { PresetFile.Read(tempFile); Check(false); }
+    catch(System.IO.InvalidDataException) { }
+}
+finally { System.IO.File.Delete(tempFile); }
 Console.WriteLine("Xela Forma checks passed.");

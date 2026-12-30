@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using Dalamud.Interface.ImGuiFileDialog;
 using System.Collections.Generic;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration;
@@ -47,6 +49,11 @@ public sealed class Plugin : IDalamudPlugin
     private const int PhotoSlot = 201;
     private nint photoOwner, photoModel;
     private bool open, applied, fault;
+    private readonly FileDialogManager files = new();
+    private string fileMessage = "";
+    private string? replacePath;
+    private Lengths exportValues;
+    private Lengths? previous;
     private string name = "";
     private string? pendingDelete;
     private string status = "Disabled";
@@ -173,11 +180,12 @@ public sealed class Plugin : IDalamudPlugin
     private void Draw()
     {
         if (!open) return;
+        files.Draw();
         bool visible = ImGui.Begin("Xela Forma###XelaForma", ref open, ImGuiWindowFlags.AlwaysAutoResize);
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.6 test   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.7   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
@@ -244,6 +252,7 @@ public sealed class Plugin : IDalamudPlugin
             settings.Load(new(Extension.Default, 0, 0, 0));
             Api.SavePluginConfig(settings);
         }
+        DrawSharing();
         DrawPresets();
     }
 
@@ -259,6 +268,75 @@ public sealed class Plugin : IDalamudPlugin
         ImGui.SetNextItemWidth(240);
         ImGui.SliderFloat(label, ref value, min, max, max >= 1 ? "%.1f" : "%.3f");
         value = float.IsFinite(value) ? Math.Clamp(value, min, max) : 0;
+    }
+
+    private void Export(string path, bool replace)
+    {
+        replacePath = null;
+        try
+        {
+            if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) path += ".json";
+            if (!replace && File.Exists(path))
+            {
+                replacePath = path;
+                fileMessage = "Replace " + Path.GetFileName(path) + "?";
+                return;
+            }
+            PresetFile.Write(path, exportValues, replace);
+            fileMessage = "Exported " + Path.GetFileName(path);
+        }
+        catch (Exception) { fileMessage = "Could not save. Try a different filename or folder."; }
+    }
+
+    private void DrawSharing()
+    {
+        ImGui.Separator();
+        if (ImGui.Button("Export JSON"))
+        {
+            replacePath = null;
+            fileMessage = "";
+            exportValues = settings.Snapshot();
+            files.SaveFileDialog("Export Xela Forma preset", ".json", "XelaForma.json", ".json",
+                (ok, path) => { if (ok) Export(path, false); });
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Import JSON"))
+        {
+            replacePath = null;
+            fileMessage = "";
+            files.OpenFileDialog("Import Xela Forma preset", ".json", (ok, path) =>
+            {
+                if (!ok) return;
+                try
+                {
+                    var values = PresetFile.Read(path);
+                    previous = settings.Snapshot();
+                    settings.Load(values);
+                    pendingDelete = null;
+                    name = "";
+                    fileMessage = "Preview loaded. Use Save settings to keep it.";
+                }
+                catch (Exception) { fileMessage = "Cannot read this file as a Forma v1 preset."; }
+            });
+        }
+        if (previous is { } before)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Undo import"))
+            {
+                settings.Load(before);
+                previous = null;
+                replacePath = null;
+                fileMessage = "Restored previous sliders. Save settings to keep them.";
+            }
+        }
+        if (fileMessage.Length > 0) ImGui.TextUnformatted(fileMessage);
+        if (replacePath is { } target)
+        {
+            if (ImGui.Button("Confirm replace")) Export(target, true);
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel replace")) { replacePath = null; fileMessage = ""; }
+        }
     }
 
     private void DrawPresets()
