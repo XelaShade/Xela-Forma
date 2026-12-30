@@ -19,11 +19,12 @@ public sealed class Settings : IPluginConfiguration
     public bool Enabled;
     public bool CarryIntoGPose;
     public float Amount = Extension.Default;
-    public float Neck, Legs, Tail;
+    public float Neck, Legs, Tail, TailHeight, TailDepth;
+    public bool HideTail;
     public Dictionary<string, Lengths> Presets = new();
 
-    internal Lengths Snapshot() => new Lengths(Amount, Neck, Legs, Tail).Safe();
-    internal void Load(Lengths values) => (Amount, Neck, Legs, Tail) = values.Safe();
+    internal Lengths Snapshot() => new Lengths(Amount, Neck, Legs, Tail, TailHeight, TailDepth, HideTail).Safe();
+    internal void Load(Lengths values) => (Amount, Neck, Legs, Tail, TailHeight, TailDepth, HideTail) = values.Safe();
 }
 
 public sealed class Plugin : IDalamudPlugin
@@ -176,7 +177,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.4   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.5 test   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
@@ -211,7 +212,21 @@ public sealed class Plugin : IDalamudPlugin
         Slider("Spine B", ref settings.Amount, Extension.Max);
         Slider("Neck", ref settings.Neck, Lengths.NeckMax);
         Slider("Legs (%)", ref settings.Legs, Lengths.LegMax);
+        ImGui.Separator();
+        if (ImGui.Button(settings.HideTail ? "Show tail" : "Hide tail"))
+            settings.HideTail = !settings.HideTail;
+        ImGui.SameLine();
+        if (ImGui.Button("Reset position")) settings.TailHeight = settings.TailDepth = 0;
         Slider("Tail (%)", ref settings.Tail, Lengths.TailMax);
+        Slider("Height (+ up)", ref settings.TailHeight, Lengths.Travel, -Lengths.Travel);
+        Slider("Depth (+ back)", ref settings.TailDepth, Lengths.Travel, -Lengths.Travel);
+        ImGui.TextUnformatted("Try a starting position");
+        if (ImGui.Button("Miqo'te")) SetTail(.055f, .010f);
+        ImGui.SameLine();
+        if (ImGui.Button("Au Ra")) SetTail(.055f, .008f);
+        ImGui.SameLine();
+        if (ImGui.Button("Hrothgar")) SetTail(.075f, .035f);
+        ImGui.Separator();
         ImGui.TextUnformatted("Offsets add to Customize+. Avoid doubling the same edit.");
         if (ImGui.Button("Save settings")) Api.SavePluginConfig(settings);
         ImGui.SameLine();
@@ -226,17 +241,24 @@ public sealed class Plugin : IDalamudPlugin
         DrawPresets();
     }
 
-    private static void Slider(string label, ref float value, float max)
+    private void SetTail(float height, float depth)
+    {
+        settings.TailHeight = height;
+        settings.TailDepth = depth;
+        settings.HideTail = false;
+    }
+
+    private static void Slider(string label, ref float value, float max, float min = 0)
     {
         ImGui.SetNextItemWidth(240);
-        ImGui.SliderFloat(label, ref value, 0f, max, max >= 1 ? "%.1f" : "%.3f");
-        value = float.IsFinite(value) ? Math.Clamp(value, 0, max) : 0;
+        ImGui.SliderFloat(label, ref value, min, max, max >= 1 ? "%.1f" : "%.3f");
+        value = float.IsFinite(value) ? Math.Clamp(value, min, max) : 0;
     }
 
     private void DrawPresets()
     {
         ImGui.Separator();
-        ImGui.TextUnformatted("Presets   /   Four sliders only");
+        ImGui.TextUnformatted("Presets   /   Proportions and tail visibility");
         ImGui.SetNextItemWidth(240);
         if (ImGui.BeginCombo("Saved", "Select to preview"))
         {

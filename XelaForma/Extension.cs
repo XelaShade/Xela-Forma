@@ -61,12 +61,25 @@ internal struct Sample
 }
 
 [Serializable]
-public readonly record struct Lengths(float Torso, float Neck, float Legs, float Tail)
+public readonly record struct Lengths(float Torso, float Neck, float Legs, float Tail,
+    float TailHeight = 0, float TailDepth = 0, bool HideTail = false)
 {
     public const float NeckMax = .02f, LegMax = 10, TailMax = 50;
+    public const float Travel = .15f;
+    internal bool UsesTail => HideTail || Tail != 0 || TailHeight != 0 || TailDepth != 0;
+    private static float Signed(float x) => float.IsFinite(x) ? Math.Clamp(x, -Travel, Travel) : 0;
     private static float Limit(float x, float max) => float.IsFinite(x) ? Math.Clamp(x, 0, max) : 0;
     public Lengths Safe() => new(Extension.Clamp(Torso), Limit(Neck, NeckMax),
-        Limit(Legs, LegMax), Limit(Tail, TailMax));
+        Limit(Legs, LegMax), Limit(Tail, TailMax), Signed(TailHeight), Signed(TailDepth), HideTail);
+
+    // Pelvis local -X is cranial and +Y is posterior on the supported rigs.
+    internal Vector3 Placement(Quaternion pelvis)
+    {
+        if (HideTail) return default;
+        if (pelvis.LengthSquared() is > .95f and < 1.05f)
+            return Vector3.Transform(new Vector3(-TailHeight,TailDepth,0), Quaternion.Normalize(pelvis));
+        return new Vector3(0,TailHeight,-TailDepth);
+    }
 }
 
 // Resolve names once per skeleton. Each edge receives only its own extra length.
@@ -121,7 +134,10 @@ internal sealed class Rig
     private readonly Chain neck, left, right, tail;
     private readonly float[] tailLengths = new float[4];
     private bool tailLocked;
-    public readonly int Spine;
+    public readonly int Spine, Pelvis, TailRoot;
+    public readonly bool[] TailBranch;
+    public bool Hidden;
+    public const float Tiny = .001f;
     public readonly Vector3[] Points, Delta;
     public bool HasLegs => hipsRoot >= 0 && left.Available && right.Available;
     public bool HasTail => tail.Available;
@@ -146,6 +162,10 @@ internal sealed class Rig
         left = new(names, parent, "j_asi_a_l", "j_asi_b_l", "j_asi_c_l", "j_asi_d_l");
         right = new(names, parent, "j_asi_a_r", "j_asi_b_r", "j_asi_c_r", "j_asi_d_r");
         tail = new(names, parent, "n_sippo_a", "n_sippo_b", "n_sippo_c", "n_sippo_d", "n_sippo_e");
+        Pelvis = Array.IndexOf(names, "j_kosi");
+        TailRoot = Array.IndexOf(names, "n_sippo_a");
+        TailBranch = new bool[names.Length];
+        if (HasTail) Extension.Select(parent, TailRoot, TailBranch);
         Points = new Vector3[names.Length];
         Delta = new Vector3[names.Length];
     }
@@ -186,7 +206,7 @@ internal sealed class Rig
         return true;
     }
 
-    public void Calculate(Lengths values, Vector3 inherited, Vector3 torso, bool body)
+    public void Calculate(Lengths values, Vector3 inherited, Vector3 torso, bool body, Quaternion pelvis = default)
     {
         Array.Clear(Delta);
         if (body)
@@ -206,9 +226,23 @@ internal sealed class Rig
                 }
             }
         }
-        if (HasTail && values.Tail > 0) tail.Stretch(Points, Delta, values.Tail / 100);
+        Hidden = HasTail && values.HideTail;
+        if (HasTail && !Hidden)
+        {
+            Delta[TailRoot] += values.Placement(pelvis);
+            if (values.Tail > 0) tail.Stretch(Points, Delta, values.Tail / 100);
+        }
         for (int i = 0; i < parent.Length; i++)
             Delta[i] += parent[i] < 0 ? inherited : Delta[parent[i]];
+        if (!Hidden) return;
+        // Model-space scales alone leave joints spread along the tail.
+        // Fold the branch into the pelvis without changing the parent or deleting bones.
+        Vector3 anchor = Points[TailRoot] + Delta[TailRoot];
+        if (Pelvis >= 0 && parent[TailRoot] == Pelvis)
+            anchor = Vector3.Lerp(anchor, Points[Pelvis] + Delta[Pelvis], .55f);
+        for (int i = TailRoot; i < parent.Length; ++i)
+            if (TailBranch[i])
+                Delta[i] = anchor - Points[i] + (Points[i] - Points[TailRoot]) * Tiny;
     }
 }
 

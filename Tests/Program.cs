@@ -138,4 +138,33 @@ foreach (var digit in new[] { "oya", "hito", "naka", "kusu", "ko" })
     }
     Check(track[4].TryRestore(input[4], out var tip) && Vector3.Distance(tip, input[4]-shift)<1e-5f);
 }
+var legacy = System.Text.Json.JsonSerializer.Deserialize<Lengths>("{}");
+Check(!legacy.UsesTail);
+var placed = new Lengths(0,0,0,25,.055f,.01f);
+Check(placed.Safe() == placed);
+Check((placed with {TailDepth=float.NaN,TailHeight=-1}).Safe() == (placed with {TailDepth=0,TailHeight=-Lengths.Travel}));
+var hidden = placed with { HideTail=true };
+Check(System.Text.Json.JsonSerializer.Deserialize<Lengths>(System.Text.Json.JsonSerializer.Serialize(hidden)) == hidden);
+var cat = new Rig(["j_sebo_b","j_kosi","n_sippo_a","n_sippo_b","n_sippo_c","n_sippo_d","n_sippo_e","tip","leg"],
+    [-1,0,1,2,3,4,5,6,1]);
+for (int i=2; i<=7; i++) cat.Points[i] = -(i-1)*.1f*Vector3.UnitZ;
+var rest = (Vector3[])cat.Points.Clone();
+var frozenTail = (Vector3[])rest.Clone();
+var ht = new Sample[9];
+for (int frame=0; frame<1000; ++frame)
+{
+    for (int i=0; i<9; ++i) cat.Points[i] = ht[i].Original(frozenTail[i]);
+    bool folded = frame%4<2;
+    cat.Calculate(folded ? hidden : placed, default, default, true, Quaternion.Identity);
+    for (int i=0; i<9; ++i) frozenTail[i] = ht[i].ApplySource(cat.Points[i],cat.Delta[i]);
+    Check(frozenTail[1]==default && frozenTail[8]==default && cat.Hidden == folded);
+    if (folded) Check(Vector3.Distance(frozenTail[7],frozenTail[2])<.001f);
+    else
+    {
+        Check(Vector3.Distance(frozenTail[2],rest[2]+new Vector3(-.055f,.01f,0))<1e-6f);
+        Check(MathF.Abs(Vector3.Distance(frozenTail[2],frozenTail[6])-.5f)<1e-6f);
+    }
+}
+partial.Calculate(hidden,default,default,false);
+Check(!partial.Hidden && partial.Delta[1]==default);
 Console.WriteLine("Xela Forma checks passed.");

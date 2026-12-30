@@ -41,17 +41,18 @@ References include [Dalamud SamplePlugin](https://github.com/goatcorp/SamplePlug
 
 ## Proportions and presets in 0.2
 
-Existing Spine B settings carry over. New sliders start at zero. Use **Zero all** for a baseline, then try one slider at a time. Type a name and click **Save new preset**. Select a saved name to preview its four values. Use **Save settings** to keep the preview on restart. Preset changes also save current settings. Reset keeps the preset library. Names are case-sensitive and cannot contain two consecutive hash signs.
+Existing Spine B settings carry over. New sliders start at zero. Use **Zero all** for a baseline, then try one slider at a time. Type a name and click **Save new preset**. Select a saved name to preview its saved values. Use **Save settings** to keep the preview on restart. Preset changes also save current settings. Reset keeps the preset library. Names are case-sensitive and cannot contain two consecutive hash signs.
 
 - Neck adds up to 0.020 model units along the current neck-to-head direction. Check hair and collars when turning.
 - Legs adds up to 10% to both hip-to-ankle chains. The pelvis and upper body rise together to compensate for the greater vertical reach. This estimate can slide or clip during movement, sitting and mounts.
-- Tail adds up to 50% along the animated n_sippo_a through n_sippo_e chain. Its base stays attached. Unsupported chains are skipped.
+- Tail adds up to 50% along the animated n_sippo_a through n_sippo_e chain. Height and Depth shift the whole chain with the pelvis. Positive values move up and back. The three race buttons preview starting points and show the tail. Fine-tune in side and rear views, then save a named preset. Reset position clears only height and depth. Older presets default to visible with zero offsets.
+- **Hide tail** folds the tail branch inside the pelvis at a tiny nonzero scale. **Show tail** restores the current animation, length and placement. Bone names and root markers can remain in pose tools. Meshes weighted to other bones may remain visible. Show the tail before editing its bones. Enable GPose carry to use these controls in photos. Unsupported chains are skipped.
 
 Check each slider alone, in combination, after a redraw and with Customize+ enabled. Verify a named preset survives reload and that disabling restores the original pose. These controls are experimental.
 
 ## GPose preview in 0.2.2
 
-Enable Forma and choose **Settings → Carry proportions into GPose**. The checkbox saves immediately along with current settings. Presets leave it unchanged. Forma follows the four current sliders on the matching local GPose copy in slot 201. A missing or renamed copy can leave it waiting. Selecting another actor does not change the target.
+Enable Forma and choose **Settings → Carry proportions into GPose**. The checkbox saves immediately along with current settings. Presets leave it unchanged. Forma follows the current sliders and tail visibility on the matching local GPose copy in slot 201. A missing or renamed copy can leave it waiting. Selecting another actor does not change the target.
 
 Open `/xforma` inside GPose to check the status. **GPose 201 | Applied** means Forma found a supported skeleton and processed the current sliders. Verify the visible result by toggling carry off and on. The effect persists across render calls. Disabling carry restores only translations that still match Forma’s last writes. Posing tools may cache these positions, so save your pose before testing and watch for double offsets. Live compatibility is still under test.
 

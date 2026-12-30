@@ -12,7 +12,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
         public nint Pose, Bones, Buffer, Parents;
         public required Rig Rig;
         public bool Written;
-        public Sample[] History = [];
+        public Sample[] History = [], Scales = [];
     }
 
     private readonly Part?[] parts = new Part?[32];
@@ -47,7 +47,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             if (!Extension.Select(parents, slot == 0 ? map.Spine : 0, new bool[count])) return null;
             part = new Part { Pose = (nint)pose, Bones = (nint)rig->Bones.Data,
                 Buffer = (nint)pose->ModelPose.Data, Parents = (nint)rig->ParentIndices.Data,
-                Rig = map, History = new Sample[count] };
+                Rig = map, History = new Sample[count], Scales = new Sample[count] };
             parts[slot] = part;
         }
         return part;
@@ -77,7 +77,13 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
         var map = body.Rig;
         var q = pose->ModelPose.Data[map.Spine].Rotation;
         var delta = Extension.Offset(new Quaternion(q.X, q.Y, q.Z, q.W), values.Torso);
-        map.Calculate(values, Vector3.Zero, delta, true);
+        Quaternion pelvis = default;
+        if (map.Pelvis >= 0)
+        {
+            var p = pose->ModelPose.Data[map.Pelvis].Rotation;
+            pelvis = new Quaternion(p.X, p.Y, p.Z, p.W);
+        }
+        map.Calculate(values, Vector3.Zero, delta, true, pelvis);
         bool hasTail = map.HasTail;
         for (int i = 1; i < skeleton->PartialSkeletonCount; ++i)
         {
@@ -89,9 +95,9 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             if (part == null) continue;
             hasTail |= part.Rig.HasTail;
             if (map.Delta[anchor] == Vector3.Zero && !part.Written &&
-                !(part.Rig.HasTail && values.Tail > 0)) continue;
+                !(part.Rig.HasTail && values.UsesTail)) continue;
             Read(child, part, values.Tail);
-            part.Rig.Calculate(values, map.Delta[anchor], Vector3.Zero, false);
+            part.Rig.Calculate(values, map.Delta[anchor], Vector3.Zero, false, pelvis);
             Apply(child, part);
         }
         Apply(pose, body);
@@ -99,7 +105,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             values.Torso > 0 && delta == Vector3.Zero ? "Spine rotation unavailable" :
             values.Neck > 0 && !map.HasNeck ? "Neck unavailable" :
             values.Legs > 0 && !map.HasLegs ? "Legs unavailable" :
-            values.Tail > 0 && !hasTail ? "No supported tail on this model" : "Active";
+            values.UsesTail && !hasTail ? "No supported tail on this model" : "Active";
     }
 
     public void RestorePhoto(CharacterBase* model)
@@ -119,6 +125,16 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
                 continue;
             for (int j = 0; j < part.History.Length; j++)
             {
+                if (part.Scales[j].Active)
+                {
+                    ref var s = ref pose->ModelPose.Data[j].Scale;
+                    if (part.Scales[j].TryRestore(new Vector3(s.X,s.Y,s.Z), out var scale))
+                    {
+                        s.X = scale.X;
+                        s.Y = scale.Y;
+                        s.Z = scale.Z;
+                    }
+                }
                 if (!part.History[j].Active) continue;
                 ref var t = ref pose->ModelPose.Data[j].Translation;
                 if (!part.History[j].TryRestore(new Vector3(t.X, t.Y, t.Z), out var source)) continue;
@@ -138,7 +154,8 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             ref var t = ref pose->ModelPose.Data[j].Translation;
             var live = new Vector3(t.X, t.Y, t.Z);
             part.Rig.Points[j] = part.History[j].Original(live);
-            if (photoMode && part.Rig.HasTail) part.Rig.Delta[j] = live;
+            if (photoMode && part.Rig.HasTail) part.Rig.Delta[j] = part.Rig.Hidden && part.Rig.TailBranch[j]
+                ? part.Rig.Points[j] : live;
         }
         if (photoMode) part.Rig.PreparePhotoHands(part.History);
         if (photoMode) part.Rig.PreparePhotoTail(tailPercent);
@@ -149,6 +166,17 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
         part.Written = false;
         for (int j = 0; j < part.History.Length; ++j)
         {
+            bool hide = part.Rig.Hidden && part.Rig.TailBranch[j];
+            if (hide || part.Scales[j].Active)
+            {
+                ref var s = ref pose->ModelPose.Data[j].Scale;
+                var original = part.Scales[j].Original(new Vector3(s.X,s.Y,s.Z));
+                var scale = part.Scales[j].ApplySource(original, hide ? original * Rig.Tiny - original : default);
+                s.X = scale.X;
+                s.Y = scale.Y;
+                s.Z = scale.Z;
+                part.Written |= hide;
+            }
             var delta = part.Rig.Delta[j];
             if (!float.IsFinite(delta.LengthSquared())) delta = Vector3.Zero;
             if (delta == Vector3.Zero && !part.History[j].Active) continue;
