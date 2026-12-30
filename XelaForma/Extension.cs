@@ -66,17 +66,32 @@ internal struct Sample
     }
 }
 
+// Preserve the animation's twist. Undo only rotations still owned by Forma.
+internal struct RotationSample
+{
+    private Quaternion source, written;
+    public bool Active { get; private set; }
+
+    public Quaternion Apply(Quaternion live, Quaternion turn)
+    {
+        source = Active && (live == written || live == -written) ? source : live;
+        Active = turn != Quaternion.Identity && source.LengthSquared() is > .95f and < 1.05f;
+        return written = Active ? Quaternion.Normalize(turn * source) : source;
+    }
+}
+
 [Serializable]
 public readonly record struct Lengths(float Torso, float Neck, float Legs, float Tail,
-    float TailHeight = 0, float TailDepth = 0, bool HideTail = false)
+    float TailHeight = 0, float TailDepth = 0, bool HideTail = false, float Curve = 0)
 {
     public const float NeckMax = .02f, LegMax = 10, TailMax = 50;
     public const float Travel = .15f;
-    internal bool UsesTail => HideTail || Tail != 0 || TailHeight != 0 || TailDepth != 0;
+    internal bool UsesTail => HideTail || Tail != 0 || TailHeight != 0 || TailDepth != 0 || Curve != 0;
     private static float Signed(float x) => float.IsFinite(x) ? Math.Clamp(x, -Travel, Travel) : 0;
     private static float Limit(float x, float max) => float.IsFinite(x) ? Math.Clamp(x, 0, max) : 0;
     public Lengths Safe() => new(Extension.Clamp(Torso), Limit(Neck, NeckMax),
-        Limit(Legs, LegMax), Limit(Tail, TailMax), Signed(TailHeight), Signed(TailDepth), HideTail);
+        Limit(Legs, LegMax), Limit(Tail, TailMax), Signed(TailHeight), Signed(TailDepth), HideTail,
+        float.IsFinite(Curve) ? Math.Clamp(Curve, -100, 100) : 0);
 
     // Pelvis local -X is cranial and +Y is posterior on the supported rigs.
     internal Vector3 Placement(Quaternion pelvis)
@@ -125,6 +140,37 @@ internal sealed class Chain
 
     public Vector3 SpanOf(Vector3[] p) => p[ids[^1]] - p[ids[0]];
 
+    // Smooth neighboring directions before applying a tapered pitch. Rotate
+    // the skin frames with the segments so the tail does not shear at the bend.
+    public void Bend(Vector3[] p, Vector3[] delta, Quaternion[] turns,
+        float strength, float stretch, Quaternion pelvis)
+    {
+        Span<Vector3> dir = stackalloc Vector3[4];
+        Span<float> len = stackalloc float[4];
+        for (int i=0; i<4; i++)
+        {
+            Vector3 edge = p[ids[i+1]] - p[ids[i]];
+            len[i] = edge.Length();
+            if (!(len[i] is > .00001f and < 5f)) return;
+            dir[i] = edge / len[i];
+        }
+        Vector3 axis = pelvis.LengthSquared() is > .95f and < 1.05f
+            ? Vector3.Transform(Vector3.UnitZ, Quaternion.Normalize(pelvis)) : Vector3.UnitX;
+        ReadOnlySpan<float> pitch = [28f, 23f, 12f, 3f];
+        for (int i=0; i<4; i++)
+        {
+            Vector3 adjacent = (dir[Math.Max(0,i-1)] + dir[Math.Min(3,i+1)]) * .5f;
+            var smooth = Vector3.Normalize(Vector3.Lerp(dir[i], adjacent, .46f*MathF.Abs(strength)));
+            var bend = Quaternion.CreateFromAxisAngle(axis, strength*pitch[i]*(MathF.PI/180));
+            var target = Vector3.Transform(smooth, bend);
+            var turn = Quaternion.Normalize(new Quaternion(Vector3.Cross(dir[i], target),
+                1 + Vector3.Dot(dir[i], target)));
+            turns[ids[i]] = turn;
+            delta[ids[i+1]] += (target - dir[i]) * (len[i] * stretch);
+        }
+        turns[ids[4]] = turns[ids[3]];
+    }
+
     public void Stretch(Vector3[] p, Vector3[] offsets, float fraction)
     {
         for (int i = 1; i < ids.Length; i++)
@@ -142,7 +188,8 @@ internal sealed class Rig
     private bool tailLocked;
     public readonly int Spine, Pelvis, TailRoot;
     public readonly bool[] TailBranch;
-    public bool Hidden;
+    public bool Hidden, Curved;
+    public readonly Quaternion[] Turns;
     public const float Tiny = .001f;
     public readonly Vector3[] Points, Delta;
     public bool HasLegs => hipsRoot >= 0 && left.Available && right.Available;
@@ -172,6 +219,7 @@ internal sealed class Rig
         TailRoot = Array.IndexOf(names, "n_sippo_a");
         TailBranch = new bool[names.Length];
         if (HasTail) Extension.Select(parent, TailRoot, TailBranch);
+        Turns = new Quaternion[names.Length];
         Points = new Vector3[names.Length];
         Delta = new Vector3[names.Length];
     }
@@ -232,14 +280,24 @@ internal sealed class Rig
                 }
             }
         }
+        if (Curved) Array.Clear(Turns);
         Hidden = HasTail && values.HideTail;
+        Curved = HasTail && !Hidden && values.Curve != 0;
         if (HasTail && !Hidden)
         {
             Delta[TailRoot] += values.Placement(pelvis);
             if (values.Tail > 0) tail.Stretch(Points, Delta, values.Tail / 100);
+            if (Curved) tail.Bend(Points, Delta, Turns, values.Curve / 100, 1 + values.Tail / 100, pelvis);
         }
         for (int i = 0; i < parent.Length; i++)
-            Delta[i] += parent[i] < 0 ? inherited : Delta[parent[i]];
+        {
+            int p = parent[i];
+            Delta[i] += p < 0 ? inherited : Delta[p];
+            if (!Curved || !TailBranch[i] || Turns[i] != default || p < 0 || Turns[p] == default) continue;
+            Turns[i] = Turns[p];
+            var edge = Points[i] - Points[p];
+            Delta[i] += Vector3.Transform(edge, Turns[i]) - edge;
+        }
         if (!Hidden) return;
         // Model-space scales alone leave joints spread along the tail.
         // Fold the branch into the pelvis without changing the parent or deleting bones.

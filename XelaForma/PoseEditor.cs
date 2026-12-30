@@ -12,6 +12,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
         public nint Pose, Bones, Buffer, Parents;
         public required Rig Rig;
         public bool Written;
+        public RotationSample[] Rotations = [];
         public Sample[] History = [], Scales = [];
     }
 
@@ -47,7 +48,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             if (!Extension.Select(parents, slot == 0 ? map.Spine : 0, new bool[count])) return null;
             part = new Part { Pose = (nint)pose, Bones = (nint)rig->Bones.Data,
                 Buffer = (nint)pose->ModelPose.Data, Parents = (nint)rig->ParentIndices.Data,
-                Rig = map, History = new Sample[count], Scales = new Sample[count] };
+                Rig = map, Rotations = new RotationSample[count], History = new Sample[count], Scales = new Sample[count] };
             parts[slot] = part;
         }
         return part;
@@ -125,6 +126,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
                 continue;
             for (int j = 0; j < part.History.Length; j++)
             {
+                if (part.Rotations[j].Active) Rotate(pose, part, j, Quaternion.Identity);
                 if (part.Scales[j].Active)
                 {
                     ref var s = ref pose->ModelPose.Data[j].Scale;
@@ -154,11 +156,21 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             ref var t = ref pose->ModelPose.Data[j].Translation;
             var live = new Vector3(t.X, t.Y, t.Z);
             part.Rig.Points[j] = part.History[j].Original(live);
-            if (photoMode && part.Rig.HasTail) part.Rig.Delta[j] = part.Rig.Hidden && part.Rig.TailBranch[j]
+            if (photoMode && part.Rig.HasTail) part.Rig.Delta[j] = (part.Rig.Hidden || part.Rig.Curved) && part.Rig.TailBranch[j]
                 ? part.Rig.Points[j] : live;
         }
         if (photoMode) part.Rig.PreparePhotoHands(part.History);
         if (photoMode) part.Rig.PreparePhotoTail(tailPercent);
+    }
+
+    private static void Rotate(hkaPose* pose, Part part, int j, Quaternion turn)
+    {
+        ref var q = ref pose->ModelPose.Data[j].Rotation;
+        var result = part.Rotations[j].Apply(new Quaternion(q.X,q.Y,q.Z,q.W), turn);
+        q.X = result.X;
+        q.Y = result.Y;
+        q.Z = result.Z;
+        q.W = result.W;
     }
 
     private static void Apply(hkaPose* pose, Part part)
@@ -166,6 +178,12 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
         part.Written = false;
         for (int j = 0; j < part.History.Length; ++j)
         {
+            var turn = part.Rig.Turns[j];
+            if (turn != default || part.Rotations[j].Active)
+            {
+                Rotate(pose, part, j, turn == default ? Quaternion.Identity : turn);
+                part.Written |= part.Rotations[j].Active;
+            }
             bool hide = part.Rig.Hidden && part.Rig.TailBranch[j];
             if (hide || part.Scales[j].Active)
             {

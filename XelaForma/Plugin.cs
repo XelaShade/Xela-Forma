@@ -19,12 +19,12 @@ public sealed class Settings : IPluginConfiguration
     public bool Enabled;
     public bool CarryIntoGPose;
     public float Amount = Extension.Default;
-    public float Neck, Legs, Tail, TailHeight, TailDepth;
+    public float Neck, Legs, Tail, TailHeight, TailDepth, Curve;
     public bool HideTail;
     public Dictionary<string, Lengths> Presets = new();
 
-    internal Lengths Snapshot() => new Lengths(Amount, Neck, Legs, Tail, TailHeight, TailDepth, HideTail).Safe();
-    internal void Load(Lengths values) => (Amount, Neck, Legs, Tail, TailHeight, TailDepth, HideTail) = values.Safe();
+    internal Lengths Snapshot() => new Lengths(Amount, Neck, Legs, Tail, TailHeight, TailDepth, HideTail, Curve).Safe();
+    internal void Load(Lengths values) => (Amount, Neck, Legs, Tail, TailHeight, TailDepth, HideTail, Curve) = values.Safe();
 }
 
 public sealed class Plugin : IDalamudPlugin
@@ -177,7 +177,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.5 test   /   Local character");
+            ImGui.TextUnformatted("Forma 0.2.6 test   /   Local character");
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
@@ -220,6 +220,12 @@ public sealed class Plugin : IDalamudPlugin
         Slider("Tail (%)", ref settings.Tail, Lengths.TailMax);
         Slider("Height (+ up)", ref settings.TailHeight, Lengths.Travel, -Lengths.Travel);
         Slider("Depth (+ back)", ref settings.TailDepth, Lengths.Travel, -Lengths.Travel);
+        Slider("Curve (%)", ref settings.Curve, 100, -100);
+        if (ImGui.Button("Soften bend")) settings.Curve = 60;
+        ImGui.SameLine();
+        if (ImGui.Button("Reset curve")) settings.Curve = 0;
+        ImGui.SameLine();
+        ImGui.TextUnformatted("+ lift / - lower");
         ImGui.TextUnformatted("Try a starting position");
         if (ImGui.Button("Miqo'te")) SetTail(.055f, .010f);
         ImGui.SameLine();

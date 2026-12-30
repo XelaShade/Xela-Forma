@@ -180,4 +180,43 @@ renderScale = scaleSample.TailScale(customScale,true);
 Check(scaleSample.TryRestore(renderScale,out var unhidden) && unhidden == customScale);
 scaleSample.TailScale(customScale,true);
 Check(scaleSample.TailScale(Vector3.One,false)==Vector3.One);
+// Side view: horizontal base, a steep second segment and an animated tip.
+cat.Points[2] = default;
+cat.Points[3] = -.18f*Vector3.UnitZ;
+cat.Points[4] = cat.Points[3] - .16f*y;
+cat.Points[5] = cat.Points[4] - .13f*y;
+cat.Points[6] = cat.Points[5] - .09f*Vector3.UnitZ;
+cat.Points[7] = cat.Points[6] - .03f*Vector3.UnitZ;
+var arc = placed with {Curve=60, TailHeight=.15f};
+Check(arc.Safe() == arc && (arc with {Curve=float.NaN}).Safe() == (arc with {Curve=0}));
+Check(System.Text.Json.JsonSerializer.Deserialize<Lengths>(System.Text.Json.JsonSerializer.Serialize(arc)) == arc);
+Vector3 Pos(int i) => cat.Points[i]+cat.Delta[i];
+foreach (float amount in new float[]{-100,-60,60,100})
+{
+    cat.Calculate(arc with {Curve=amount},default,default,true);
+    Check(Pos(2)==arc.Placement(default) && cat.Delta[8]==default);
+    for (int i=2;i<6;i++)
+    {
+        var edge = cat.Points[i+1]-cat.Points[i];
+        var bent = Pos(i+1)-Pos(i);
+        Check(Vector3.Distance(bent, Vector3.Transform(edge,cat.Turns[i])*1.25f)<1e-5f);
+    }
+    Check(Vector3.Dot(Pos(3)-Pos(2),Pos(4)-Pos(3))>0);
+    Check(MathF.Abs(Vector3.Distance(Pos(7),Pos(6))-.03f)<1e-5f);
+}
+var spin = new RotationSample();
+var twist = Quaternion.CreateFromAxisAngle(y,.45f);
+var currentQ = twist;
+for(int i=0;i<1000;i++)
+{
+    currentQ=spin.Apply(currentQ,cat.Turns[2]);
+    Check(MathF.Abs(Quaternion.Dot(currentQ,cat.Turns[2]*twist)-1)<1e-5f);
+}
+Check(spin.Apply(currentQ,Quaternion.Identity)==twist);
+spin.Apply(twist,cat.Turns[2]);
+Check(spin.Apply(Quaternion.Identity,Quaternion.Identity)==Quaternion.Identity);
+cat.Calculate(arc with {HideTail=true}, default, default, true);
+Check(!cat.Curved && Array.TrueForAll(cat.Turns, t=>t==default));
+cat.Calculate(default,default,default,true);
+Check(Array.TrueForAll(cat.Delta, v=>v==default));
 Console.WriteLine("Xela Forma checks passed.");
