@@ -49,7 +49,8 @@ public sealed class Plugin : IDalamudPlugin
     private const int PhotoSlot = 201;
     private readonly Dalamud.Plugin.Ipc.ICallGateSubscriber<bool> posing;
     private nint photoOwner, photoModel;
-    private bool open, applied, fault;
+    private bool open, applied, fault, pausePhoto;
+    private readonly Func<bool> queryPosing;
     private readonly FileDialogManager files = new();
     private string fileMessage = "";
     private string? replacePath;
@@ -62,6 +63,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         posing = Api.GetIpcSubscriber<bool>("Ktisis.IsPosing");
+        queryPosing = () => posing.InvokeFunc();
         settings = Api.GetPluginConfig() as Settings ?? new Settings();
         settings.Load(settings.Snapshot());
         settings.Presets ??= new();
@@ -117,9 +119,9 @@ public sealed class Plugin : IDalamudPlugin
         // Retain our history so unfreezing the same buffer cannot stack changes.
         try
         {
-            if (posing.HasFunction && posing.InvokeFunc())
+            if (PhotoPolicy.YieldPose(pausePhoto, posing.HasFunction, queryPosing))
             {
-                status = "GPose | Ktisis controls pose";
+                status = pausePhoto ? "GPose | Manually paused" : "GPose | Ktisis controls pose";
                 return;
             }
         }
@@ -182,6 +184,7 @@ public sealed class Plugin : IDalamudPlugin
                     UpdatePhoto(settings.Enabled && settings.CarryIntoGPose);
                 else
                 {
+                    pausePhoto = false;
                     if (photoOwner != 0) ForgetPhoto();
                     if (Update(settings.Enabled ? settings.Snapshot() : default))
                         applied = settings.Enabled;
@@ -222,6 +225,8 @@ public sealed class Plugin : IDalamudPlugin
                         if (ImGui.Checkbox("Carry proportions into GPose", ref settings.CarryIntoGPose))
                             Api.SavePluginConfig(settings);
                         ImGui.TextUnformatted("Pauses pose edits while Ktisis posing is enabled.");
+                        if (Client.IsGPosing)
+                            ImGui.Checkbox("Pause Forma writes for this GPose", ref pausePhoto);
                         ImGui.TextUnformatted("Turn off if a posing tool already includes the offsets.");
                     }
                     finally { ImGui.EndTabItem(); }

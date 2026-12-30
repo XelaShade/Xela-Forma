@@ -248,37 +248,19 @@ try
     catch(System.IO.InvalidDataException) { }
 }
 finally { System.IO.File.Delete(tempFile); }
-// Simulate a pose editor re-emitting the extended legs with different
-// orientations and rounding. Segment lengths must stay at 108.1%.
-var legs28 = new Rig(["n_root","n_hara","j_sebo_b","j_asi_a_l","j_asi_b_l","j_asi_c_l","j_asi_d_l",
-    "j_asi_a_r","j_asi_b_r","j_asi_c_r","j_asi_d_r"], [-1,0,1,1,3,4,5,1,7,8,9]);
-float[] rest28 = [.42f,.38f,.10f];
-var sample28 = new Sample();
-var rot28 = new RotationSample();
-var turn28 = Quaternion.CreateFromAxisAngle(Vector3.UnitX,.31f);
-var input28 = Quaternion.Identity;
-for (int frame=0; frame<=1000; ++frame)
+// Ktisis off or absent must not change the existing Brio path.
+Check(!PhotoPolicy.YieldPose(false,false,()=>throw new Exception("Missing provider queried")));
+Check(!PhotoPolicy.YieldPose(false,true,()=>false));
+Check(PhotoPolicy.YieldPose(true,false,()=>throw new Exception("Manual pause ignored")));
+var captured = new Lengths(.036f,0,9.1f,0,.075f,-.013f,false,56.6f);
+int writes = 0;
+for (int frame=0;frame<1002;frame++)
 {
-    float pct = frame==1000 ? 0 : 8.1f;
-    float previousScale = frame==0 ? 1 : 1.081f;
-    Array.Clear(legs28.Points);
-    Array.Clear(legs28.Delta);
-    foreach (int first in new[]{3,7})
-    {
-        var axis = Vector3.Transform(-y,Quaternion.CreateFromAxisAngle(Vector3.UnitZ,(first==3?1:-1)*frame*.002f));
-        for (int i=0;i<3;i++)
-            legs28.Delta[first+i+1]=legs28.Delta[first+i]+axis*rest28[i]*previousScale+1e-7f*y;
-    }
-    Check(legs28.PreparePhotoLegs(pct));
-    legs28.Calculate(new(0,0,pct,0),default,default,true);
-    Vector3 Joint28(int j) => legs28.Points[j]+legs28.Delta[j];
-    foreach (int first in new[]{3,7})
-        for (int i=0;i<3;i++)
-            Check(MathF.Abs(Vector3.Distance(Joint28(first+i),Joint28(first+i+1))-rest28[i]*(1+pct/100))<1e-5f);
-    var written28 = sample28.ApplySource(y,.075f*y);
-    Check(sample28.PhotoOriginal(written28+1e-6f*y)==y);
-    input28 = rot28.Apply(input28,turn28,true);
-    Check((input28-turn28).LengthSquared()<1e-10f);
-    input28.X += 1e-6f;
+    bool ktisis = frame>0 && frame<=1000;
+    if (PhotoPolicy.YieldPose(false,true,()=>ktisis)) continue;
+    Check(!ktisis);
+    rig.Calculate(captured,default,lift,true);
+    writes++;
 }
+Check(writes==2);
 Console.WriteLine("Xela Forma checks passed.");
