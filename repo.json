@@ -3,9 +3,9 @@
     "Author": "XelaShade",
     "Name": "Xela Forma",
     "InternalName": "XelaForma",
-    "AssemblyVersion": "0.2.4.1",
+    "AssemblyVersion": "0.2.7.0",
     "Punchline": "Adjust your character's proportions with /xforma.",
-    "Description": "Adjust torso, neck, leg and tail length independently. Save named presets and optionally carry proportions into GPose. Local character only. No Customize+ or Penumbra dependency.",
+    "Description": "Adjust proportions, position and curve your tail, toggle tail visibility, and share presets as JSON. Optional GPose carry. Local character only.",
     "RepoUrl": "https://github.com/XelaShade/Xela-Forma",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
@@ -16,12 +16,12 @@
       "posing",
       "torso"
     ],
-    "LastUpdate": 1798585560,
+    "LastUpdate": 1798664408,
     "DownloadCount": 0,
     "LoadPriority": 0,
-    "DownloadLinkInstall": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.4.1/XelaForma.zip",
-    "DownloadLinkUpdate": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.4.1/XelaForma.zip",
-    "DownloadLinkTesting": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.4.1/XelaForma.zip",
+    "DownloadLinkInstall": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.7.0/XelaForma.zip",
+    "DownloadLinkUpdate": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.7.0/XelaForma.zip",
+    "DownloadLinkTesting": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.7.0/XelaForma.zip",
     "IconUrl": "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png"
   }
 ]

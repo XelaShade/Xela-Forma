@@ -1,4 +1,4 @@
-name: Publish Xela Forma v0.2.4.1
+name: Publish Xela Forma v0.2.7.0
 on:
   push:
     branches: [main]
@@ -33,7 +33,7 @@ jobs:
           $dll = Get-ChildItem XelaForma/bin -Recurse -Filter XelaForma.dll | Select-Object -First 1
           $json = Join-Path $dll.DirectoryName XelaForma.json
           $manifest = Get-Content $json -Raw | ConvertFrom-Json
-          if ($manifest.AssemblyVersion -ne '0.2.4.1' -or $manifest.InternalName -ne 'XelaForma' -or $manifest.DalamudApiLevel -ne 15) { throw 'Unexpected plugin manifest' }
+          if ($manifest.AssemblyVersion -ne '0.2.7.0' -or $manifest.InternalName -ne 'XelaForma' -or $manifest.DalamudApiLevel -ne 15) { throw 'Unexpected plugin manifest' }
           $url = 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png'
           Invoke-WebRequest $url -OutFile public.png
           if ((Get-FileHash public.png).Hash -ne (Get-FileHash assets/icon.png).Hash) { throw 'Icon mismatch' }
@@ -41,22 +41,22 @@ jobs:
           $manifest | ConvertTo-Json -Depth 20 | Set-Content $json -Encoding utf8NoBOM
           Compress-Archive -LiteralPath @($dll.FullName,$json) -DestinationPath XelaForma.zip
           "$((Get-FileHash XelaForma.zip).Hash.ToLower())  XelaForma.zip" | Set-Content SHA256SUMS
-      - name: Publish icon update and verify public package
+      - name: Publish release and verify public package
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v0.2.4.1
+          tag=v0.2.7.0
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" XelaForma.zip SHA256SUMS --target "$GITHUB_SHA" --title "Xela Forma v0.2.4.1" --notes "Adds the Xela Forma icon to the Dalamud installer. No changes to sliders, presets or GPose behavior. Existing users can update through /xlplugins." --latest
+            gh release create "$tag" XelaForma.zip SHA256SUMS --target "$GITHUB_SHA" --title "Xela Forma v0.2.7.0" --notes "Share your current settings with Export JSON and preview a file with Import JSON. Undo import restores previous values. New tail controls include height, depth, curve, race starting positions and hide/show. Existing presets start with zero offsets and the tail visible. Update through /xlplugins. Disable any dev copy first." --latest
           fi
-          curl -fsSL --retry 5 'https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.4.1/XelaForma.zip' -o public.zip
+          curl -fsSL --retry 5 'https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.7.0/XelaForma.zip' -o public.zip
       - name: Verify downloaded manifest, feed and icon
         shell: pwsh
         run: |
           Expand-Archive public.zip verified
           $m = Get-Content verified/XelaForma.json -Raw | ConvertFrom-Json
-          if ($m.IconUrl -ne 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png' -or $m.AssemblyVersion -ne '0.2.4.1') { throw 'Wrong manifest' }
+          if ($m.IconUrl -ne 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png' -or $m.AssemblyVersion -ne '0.2.7.0') { throw 'Wrong manifest' }
           if (!(Test-Path verified/XelaForma.dll)) { throw 'Missing plugin' }
           $feed = Invoke-RestMethod "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json?rev=$env:GITHUB_SHA"
           $f = $feed[0]
