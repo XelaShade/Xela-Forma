@@ -3,7 +3,7 @@
     "Author": "XelaShade",
     "Name": "Xela Forma",
     "InternalName": "XelaForma",
-    "AssemblyVersion": "0.2.8.0",
+    "AssemblyVersion": "0.3.0.0",
     "Punchline": "Adjust your character's proportions with /xforma.",
     "Description": "Adjust proportions, position and curve your tail, toggle tail visibility, and share presets as JSON. Optional GPose carry. Local character only.",
     "RepoUrl": "https://github.com/XelaShade/Xela-Forma",
@@ -16,12 +16,13 @@
       "posing",
       "torso"
     ],
-    "LastUpdate": 1798671361,
+    "LastUpdate": 1798918114,
     "DownloadCount": 0,
     "LoadPriority": 0,
-    "DownloadLinkInstall": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.8.0/XelaForma.zip",
-    "DownloadLinkUpdate": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.8.0/XelaForma.zip",
-    "DownloadLinkTesting": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.8.0/XelaForma.zip",
-    "IconUrl": "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png"
+    "DownloadLinkInstall": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.3.0.0/XelaForma.zip",
+    "DownloadLinkUpdate": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.3.0.0/XelaForma.zip",
+    "DownloadLinkTesting": "https://github.com/XelaShade/Xela-Forma/releases/download/v0.3.0.0/XelaForma.zip",
+    "IconUrl": "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png",
+    "Changelog": "## Xela Forma 0.3.0.0\n\nChanges since 0.2.8.0\n\n### Drawn weapons\n\n- Drawn weapons follow hand movement from both Spine B and leg length adjustments. Drawing a weapon keeps your selected height.\n- **Move drawn weapon with hands** starts enabled. Turn it off in Contact if you prefer the original placement.\n- Contact shows how many weapon models Forma found and moved, the applied distance and the current tracking status. Forma checks equipped and attached models, including drawn weapons flagged as hidden.\n- Forma tracks the local player and GPose copy separately, resets tracking when the model changes and restores its weapon adjustments on sheathing.\n\n### Contact\n\n- **Hands against hips** adjusts arm and finger placement near the hips. It pauses while a weapon is drawn to preserve the grip.\n- **Front braids against torso** adjusts compatible front braids. Leave it off for other hairstyles.\n- Both options start disabled. Tune the hip and chest envelopes, check the last processed pose and choose **Save contact settings**. Fit varies by body, hairstyle and pose.\n- With **Carry proportions into GPose** enabled, weapon tracking and contact adjustments also apply to the GPose copy. The manual pause and Ktisis posing pause still apply.\n\n### Interface and updates\n\n- The compact black-and-gold window groups controls under Proportions, Contact and Settings.\n- A changelog opens once per version after login outside GPose. Reopen it from **Settings → What's new**.\n- Existing proportions and saved presets carry over. Contact settings are separate from exported proportion presets.\n\nUpdate through **/xlplugins** and open **/xforma**. Disable any development copy before enabling the public plugin.\n"
   }
 ]
