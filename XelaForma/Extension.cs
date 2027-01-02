@@ -72,6 +72,9 @@ internal struct RotationSample
     private Quaternion source, written;
     public bool Active { get; private set; }
 
+    public readonly Quaternion Unmodified(Quaternion live) =>
+        Active && (live == written || live == -written) ? source : live;
+
     public Quaternion Apply(Quaternion live, Quaternion turn)
     {
         source = Active && (live == written || live == -written) ? source : live;
@@ -322,3 +325,4 @@ internal static class PhotoPolicy
         slot == expected && !string.IsNullOrWhiteSpace(local) &&
         string.Equals(local, copy, StringComparison.Ordinal);
 }
+

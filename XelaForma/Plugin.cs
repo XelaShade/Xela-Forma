@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Interface.ImGuiFileDialog;
 using System.Collections.Generic;
 using Dalamud.Bindings.ImGui;
@@ -19,6 +21,10 @@ public sealed class Settings : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
     public bool Enabled;
+    public bool MoveDrawnWeapon=true;
+    public string SeenVersion="";
+    public bool HipContact, BraidContact;
+    public float HipSize = 1f, ChestSize = 1f;
     public bool CarryIntoGPose;
     public float Amount = Extension.Default;
     public float Neck, Legs, Tail, TailHeight, TailDepth, Curve;
@@ -29,7 +35,7 @@ public sealed class Settings : IPluginConfiguration
     internal void Load(Lengths values) => (Amount, Neck, Legs, Tail, TailHeight, TailDepth, HideTail, Curve) = values.Safe();
 }
 
-public sealed class Plugin : IDalamudPlugin
+public sealed partial class Plugin : IDalamudPlugin
 {
     [PluginService] internal static IDalamudPluginInterface Api { get; private set; } = null!;
     [PluginService] internal static ICommandManager Commands { get; private set; } = null!;
@@ -48,6 +54,7 @@ public sealed class Plugin : IDalamudPlugin
     // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
     private const int PhotoSlot = 201;
     private readonly Dalamud.Plugin.Ipc.ICallGateSubscriber<bool> posing;
+    private readonly WeaponRender liveWeapons=new(),photoWeapons=new();
     private nint photoOwner, photoModel;
     private bool open, applied, fault, pausePhoto;
     private readonly Func<bool> queryPosing;
@@ -95,13 +102,32 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private unsafe bool Update(Lengths values)
+    private nint liveActor,liveModel;
+    private void ForgetLive()
+    {
+        liveActor=liveModel=0;
+        editor.Clear();
+        liveWeapons.Clear();
+    }
+
+    private unsafe bool Update(Lengths values, bool contacts = false)
     {
         var actor = Objects.LocalPlayer;
-        if (actor == null || !Client.IsLoggedIn) { status = "Waiting for login"; return false; }
+        if (actor == null || !Client.IsLoggedIn) { ForgetLive(); status = "Waiting for login"; return false; }
         var player = (GameObject*)actor.Address;
-        if (player == null || player->DrawObject == null) { status = "Waiting for model"; return false; }
-        editor.Update((CharacterBase*)player->DrawObject, values);
+        if (player == null || player->DrawObject == null || player->DrawObject->GetObjectType()!=FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
+        {
+            status = "Waiting for model";
+            return false;
+        }
+        if (liveActor!=actor.Address || liveModel!=(nint)player->DrawObject)
+        {
+            ForgetLive();
+            liveActor=actor.Address;
+            liveModel=(nint)player->DrawObject;
+        }
+        editor.Update((CharacterBase*)player->DrawObject, values, contacts ? settings : null, (actor.StatusFlags & StatusFlags.WeaponOut)!=0);
+        liveWeapons.Sync(actor.Address,(CharacterBase*)player->DrawObject,editor.MainDelta,editor.OffDelta);
         status = editor.Status;
         return true;
     }
@@ -110,6 +136,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         photoOwner = photoModel = 0;
         photo.Clear();
+        photoWeapons.Clear();
     }
 
     private unsafe void UpdatePhoto(bool enable)
@@ -137,13 +164,13 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
         var model = (CharacterBase*)((GameObject*)copy.Address)->DrawObject;
-        if (model == null) { status = "GPose 201 | Waiting for model"; return; }
+        if (model == null || model->GetObjectType()!=FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase || model->GetModelType()!=CharacterBase.ModelType.Human) { status = "GPose 201 | Waiting for model"; return; }
         if (photoOwner != 0 && (photoOwner != copy.Address || photoModel != (nint)model))
             ForgetPhoto();
 
         if (!enable)
         {
-            if (photoOwner != 0) photo.RestorePhoto(model);
+            if (photoOwner != 0) { photo.RestorePhoto(model); photoWeapons.Sync(copy.Address,model,default,default); }
             ForgetPhoto();
             status = "Paused in GPose";
             return;
@@ -152,7 +179,7 @@ public sealed class Plugin : IDalamudPlugin
         if (local == null) { status = "GPose | Waiting for local player"; return; }
         if (!PhotoPolicy.Match(copy.ObjectIndex, PhotoSlot, local.Name.TextValue, copy.Name.TextValue))
         {
-            if (photoOwner != 0) photo.RestorePhoto(model);
+            if (photoOwner != 0) { photo.RestorePhoto(model); photoWeapons.Sync(copy.Address,model,default,default); }
             ForgetPhoto();
             status = "GPose 201 | Player name mismatch";
             return;
@@ -162,7 +189,8 @@ public sealed class Plugin : IDalamudPlugin
         photoModel = (nint)model;
         // Keep the offset through skeleton finalization. Sample tracks our last
         // write so a frozen pose is always recomputed from the original position.
-        photo.Update(model, settings.Snapshot());
+        photo.Update(model, settings.Snapshot(), settings, copy is ICharacter character && (character.StatusFlags & StatusFlags.WeaponOut)!=0);
+        photoWeapons.Sync(copy.Address,model,photo.MainDelta,photo.OffDelta);
         status = photo.Status == "Active" ? "GPose 201 | Applied" : photo.Status;
     }
 
@@ -186,7 +214,7 @@ public sealed class Plugin : IDalamudPlugin
                 {
                     pausePhoto = false;
                     if (photoOwner != 0) ForgetPhoto();
-                    if (Update(settings.Enabled ? settings.Snapshot() : default))
+                    if (Update(settings.Enabled ? settings.Snapshot() : default, settings.Enabled))
                         applied = settings.Enabled;
                 }
             }
@@ -199,17 +227,21 @@ public sealed class Plugin : IDalamudPlugin
 
     private void Draw()
     {
-        if (!open) return;
-        files.Draw();
+        if(Client.IsLoggedIn && !Client.IsGPosing && !announced && settings.SeenVersion!=BuildVersion) notes=true;
+        if(!open && !notes)return;
+        if(open)files.Draw();
+        using var style=new FormaStyle();
+        if(notes)DrawNotes();
+        if(!open)return;
         bool visible = ImGui.Begin("Xela Forma###XelaForma", ref open, ImGuiWindowFlags.AlwaysAutoResize);
         try
         {
             if (!visible) return;
-            ImGui.TextUnformatted("Forma 0.2.8   /   Local character");
+            Heading("XELA  /  FORMA     "+BuildVersion);
             ImGui.Separator();
             if (ImGui.Checkbox("Enabled", ref settings.Enabled) && settings.Enabled) Start();
             if (fault) settings.Enabled = false;
-            ImGui.TextUnformatted(fault || settings.Enabled ? status : "Disabled");
+            ImGui.SameLine(); ImGui.TextUnformatted(fault || settings.Enabled ? status : "Disabled");
             if (!ImGui.BeginTabBar("FormaTabs")) return;
             try
             {
@@ -218,10 +250,38 @@ public sealed class Plugin : IDalamudPlugin
                     try { DrawProportions(); }
                     finally { ImGui.EndTabItem(); }
                 }
+                if (ImGui.BeginTabItem("Contact"))
+                {
+                    try
+                    {
+                        Heading("WEAPON");
+                        var target = Client.IsGPosing ? photo : editor;
+                        ImGui.Checkbox("Move drawn weapon with hands",ref settings.MoveDrawnWeapon);
+                        var weapons=Client.IsGPosing ? photoWeapons : liveWeapons;
+                        if(target.Protecting) { ImGui.TextUnformatted(weapons.Report); ImGui.TextUnformatted(weapons.Detail); }
+                        ImGui.TextUnformatted(target.GripStatus);
+                        ImGui.Separator(); Heading("BODY CONTACT");
+                        ImGui.Checkbox("Hands against hips", ref settings.HipContact);
+                        Slider("Hip envelope", ref settings.HipSize, 1.35f, .7f);
+                        ImGui.Checkbox("Front braids against torso", ref settings.BraidContact);
+                        Slider("Chest envelope", ref settings.ChestSize, 1.35f, .7f);
+                        ImGui.TextUnformatted("For front braids only. Disable with other hair.");
+                        var last = (Client.IsGPosing ? photo : editor).LastContact;
+                        if (settings.Enabled && last != null)
+                        {
+                            ImGui.TextUnformatted("Last processed pose");
+                            if (settings.HipContact && !target.Protecting) { ImGui.TextUnformatted("Hands  " + last.Report(false)); ImGui.TextUnformatted(last.FingerReport); }
+                            if (settings.BraidContact) ImGui.TextUnformatted("Braids  " + last.Report(true));
+                        }
+                        if (GoldButton("Save contact settings")) Api.SavePluginConfig(settings);
+                    }
+                    finally { ImGui.EndTabItem(); }
+                }
                 if (ImGui.BeginTabItem("Settings"))
                 {
                     try
                     {
+                        if (GoldButton("What's new")) notes=true;
                         if (ImGui.Checkbox("Carry proportions into GPose", ref settings.CarryIntoGPose))
                             Api.SavePluginConfig(settings);
                         ImGui.TextUnformatted("Pauses pose edits while Ktisis posing is enabled.");
@@ -239,36 +299,38 @@ public sealed class Plugin : IDalamudPlugin
 
     private void DrawProportions()
     {
+        Heading("BODY");
         Slider("Spine B", ref settings.Amount, Extension.Max);
         Slider("Neck", ref settings.Neck, Lengths.NeckMax);
         Slider("Legs (%)", ref settings.Legs, Lengths.LegMax);
         ImGui.Separator();
-        if (ImGui.Button(settings.HideTail ? "Show tail" : "Hide tail"))
+        Heading("TAIL");
+        if (GoldButton(settings.HideTail ? "Show tail" : "Hide tail"))
             settings.HideTail = !settings.HideTail;
         ImGui.SameLine();
-        if (ImGui.Button("Reset position")) settings.TailHeight = settings.TailDepth = 0;
+        if (GoldButton("Reset position")) settings.TailHeight = settings.TailDepth = 0;
         Slider("Tail (%)", ref settings.Tail, Lengths.TailMax);
         Slider("Height (+ up)", ref settings.TailHeight, Lengths.Travel, -Lengths.Travel);
         Slider("Depth (+ back)", ref settings.TailDepth, Lengths.Travel, -Lengths.Travel);
         Slider("Curve (%)", ref settings.Curve, 100, -100);
-        if (ImGui.Button("Soften bend")) settings.Curve = 60;
+        if (GoldButton("Soften bend")) settings.Curve = 60;
         ImGui.SameLine();
-        if (ImGui.Button("Reset curve")) settings.Curve = 0;
+        if (GoldButton("Reset curve")) settings.Curve = 0;
         ImGui.SameLine();
         ImGui.TextUnformatted("+ lift / - lower");
         ImGui.TextUnformatted("Try a starting position");
-        if (ImGui.Button("Miqo'te")) SetTail(.055f, .010f);
+        if (GoldButton("Miqo'te")) SetTail(.055f, .010f);
         ImGui.SameLine();
-        if (ImGui.Button("Au Ra")) SetTail(.055f, .008f);
+        if (GoldButton("Au Ra")) SetTail(.055f, .008f);
         ImGui.SameLine();
-        if (ImGui.Button("Hrothgar")) SetTail(.075f, .035f);
+        if (GoldButton("Hrothgar")) SetTail(.075f, .035f);
         ImGui.Separator();
         ImGui.TextUnformatted("Offsets add to Customize+. Avoid doubling the same edit.");
-        if (ImGui.Button("Save settings")) Api.SavePluginConfig(settings);
+        if (GoldButton("Save settings")) Api.SavePluginConfig(settings);
         ImGui.SameLine();
-        if (ImGui.Button("Zero all")) settings.Load(default);
+        if (GoldButton("Zero all")) settings.Load(default);
         ImGui.SameLine();
-        if (ImGui.Button("Reset"))
+        if (GoldButton("Reset"))
         {
             settings.Enabled = false;
             settings.Load(new(Extension.Default, 0, 0, 0));
@@ -288,7 +350,7 @@ public sealed class Plugin : IDalamudPlugin
     private static void Slider(string label, ref float value, float max, float min = 0)
     {
         ImGui.SetNextItemWidth(240);
-        ImGui.SliderFloat(label, ref value, min, max, max >= 1 ? "%.1f" : "%.3f");
+        ImGui.SliderFloat(label, ref value, min, max, min == .7f ? "%.2f" : max >= 1 ? "%.1f" : "%.3f");
         value = float.IsFinite(value) ? Math.Clamp(value, min, max) : 0;
     }
 
@@ -313,7 +375,7 @@ public sealed class Plugin : IDalamudPlugin
     private void DrawSharing()
     {
         ImGui.Separator();
-        if (ImGui.Button("Export JSON"))
+        if (GoldButton("Export JSON"))
         {
             replacePath = null;
             fileMessage = "";
@@ -322,7 +384,7 @@ public sealed class Plugin : IDalamudPlugin
                 (ok, path) => { if (ok) Export(path, false); });
         }
         ImGui.SameLine();
-        if (ImGui.Button("Import JSON"))
+        if (GoldButton("Import JSON"))
         {
             replacePath = null;
             fileMessage = "";
@@ -344,7 +406,7 @@ public sealed class Plugin : IDalamudPlugin
         if (previous is { } before)
         {
             ImGui.SameLine();
-            if (ImGui.Button("Undo import"))
+            if (GoldButton("Undo import"))
             {
                 settings.Load(before);
                 previous = null;
@@ -355,9 +417,9 @@ public sealed class Plugin : IDalamudPlugin
         if (fileMessage.Length > 0) ImGui.TextUnformatted(fileMessage);
         if (replacePath is { } target)
         {
-            if (ImGui.Button("Confirm replace")) Export(target, true);
+            if (GoldButton("Confirm replace")) Export(target, true);
             ImGui.SameLine();
-            if (ImGui.Button("Cancel replace")) { replacePath = null; fileMessage = ""; }
+            if (GoldButton("Cancel replace")) { replacePath = null; fileMessage = ""; }
         }
     }
 
@@ -385,7 +447,7 @@ public sealed class Plugin : IDalamudPlugin
         string key = name.Trim();
         if (key.Length == 0 || key.Contains("##")) return;
         bool exists = settings.Presets.ContainsKey(key);
-        if (ImGui.Button(exists ? "Overwrite preset" : "Save new preset"))
+        if (GoldButton(exists ? "Overwrite preset" : "Save new preset"))
         {
             settings.Presets[key] = settings.Snapshot();
             pendingDelete = null;
@@ -393,7 +455,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         if (!exists) return;
         ImGui.SameLine();
-        if (ImGui.Button(pendingDelete == key ? "Confirm delete" : "Delete"))
+        if (GoldButton(pendingDelete == key ? "Confirm delete" : "Delete"))
         {
             if (pendingDelete != key) { pendingDelete = key; return; }
             settings.Presets.Remove(key);
@@ -418,3 +480,4 @@ public sealed class Plugin : IDalamudPlugin
         finally { hook?.Dispose(); }
     }
 }
+

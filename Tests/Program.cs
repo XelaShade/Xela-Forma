@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using XelaForma;
 
+WeaponTests.Run();
 static void Check(bool ok)
 {
     if (!ok) throw new Exception("Torso extension regression");

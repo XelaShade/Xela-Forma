@@ -1,8 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup><Compile Include="../XelaForma/PresetFile.cs" Link="PresetFile.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../XelaForma/Extension.cs" Link="Extension.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../XelaForma/WeaponGrip.cs;../XelaForma/WeaponRender.cs;../XelaForma/BodyContact.cs" /></ItemGroup>
 </Project>

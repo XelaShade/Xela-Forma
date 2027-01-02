@@ -17,6 +17,14 @@ https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json
 
 If you use Customize+, adjustments to the same bones add together. Start with the corresponding Forma sliders at zero.
 
+## Contact
+
+Drawn weapons follow your hands when you change Spine B or leg length. Open **Contact** to turn tracking off or check how far Forma moved a weapon.
+
+Enable **Hands against hips** or **Front braids against torso** as needed. Adjust the hip and chest envelopes and choose **Save contact settings**. Hand contact pauses while weapons are drawn. Leave braid contact off for other hairstyles.
+
+Open **Settings → What's new** to read the latest changes.
+
 ## Presets
 
 Enter a name and choose **Save new preset**. Select a saved preset to preview it.

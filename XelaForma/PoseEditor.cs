@@ -11,6 +11,9 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
     {
         public nint Pose, Bones, Buffer, Parents;
         public required Rig Rig;
+        public BodyContact? Contact;
+        public nint HavokRig;
+        public WeaponGrip? Grip;
         public bool Written;
         public RotationSample[] Rotations = [];
         public Sample[] History = [], Scales = [];
@@ -20,8 +23,15 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
     private nint owner;
     public string Status { get; private set; } = "Waiting for a character";
 
+    public Vector3 MainDelta,OffDelta;
+    public bool Protecting { get; private set; }
+    public string GripStatus { get; private set; } = "Waiting for pose";
+    public BodyContact? LastContact { get; private set; }
     public void Clear()
     {
+        MainDelta=OffDelta=default;
+        Protecting=false; GripStatus="Waiting for pose";
+        LastContact = null;
         owner = 0;
         Array.Clear(parts);
     }
@@ -36,7 +46,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             rig->Bones.Data == null || rig->ParentIndices.Data == null) return null;
 
         var part = parts[slot];
-        if (part == null || part.Pose != (nint)pose || part.Bones != (nint)rig->Bones.Data ||
+        if (part == null || part.HavokRig != (nint)rig || part.Pose != (nint)pose || part.Bones != (nint)rig->Bones.Data ||
             part.Buffer != (nint)pose->ModelPose.Data || part.Parents != (nint)rig->ParentIndices.Data ||
             part.History.Length != count)
         {
@@ -46,16 +56,28 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             var parents = new ReadOnlySpan<short>(rig->ParentIndices.Data, count).ToArray();
             var map = new Rig(names, parents);
             if (!Extension.Select(parents, slot == 0 ? map.Spine : 0, new bool[count])) return null;
-            part = new Part { Pose = (nint)pose, Bones = (nint)rig->Bones.Data,
+            part = new Part { HavokRig = (nint)rig, Pose = (nint)pose, Bones = (nint)rig->Bones.Data,
                 Buffer = (nint)pose->ModelPose.Data, Parents = (nint)rig->ParentIndices.Data,
+                Grip = slot == 0 ? new WeaponGrip(names, parents) : null,
+                Contact = slot == 0 ? new BodyContact(names, parents) : null,
                 Rig = map, Rotations = new RotationSample[count], History = new Sample[count], Scales = new Sample[count] };
             parts[slot] = part;
         }
         return part;
     }
 
-    public void Update(CharacterBase* model, Lengths values)
+    private static Quaternion Basis(hkaPose* pose, Part body, int i)
     {
+        if (i < 0) return default;
+        var q = pose->ModelPose.Data[i].Rotation;
+        return body.Rotations[i].Unmodified(new Quaternion(q.X,q.Y,q.Z,q.W));
+    }
+
+    public void Update(CharacterBase* model, Lengths values, Settings? settings = null, bool drawn = false)
+    {
+        MainDelta=OffDelta=default;
+        Protecting=false; GripStatus="Waiting for pose";
+        LastContact = null;
         if (model == null || model->GetModelType() != CharacterBase.ModelType.Human ||
             model->Skeleton == null || model->Skeleton->PartialSkeletons == null ||
             model->Skeleton->PartialSkeletonCount is < 1 or > 32)
@@ -74,6 +96,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
         var pose = list[0].GetHavokPose(0);
         var body = Resolve(pose, 0);
         if (body == null) { Status = "No supported Spine B hierarchy"; return; }
+
         Read(pose, body, values.Tail);
         var map = body.Rig;
         var q = pose->ModelPose.Data[map.Spine].Rotation;
@@ -84,7 +107,23 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             var p = pose->ModelPose.Data[map.Pelvis].Rotation;
             pelvis = new Quaternion(p.X, p.Y, p.Z, p.W);
         }
+        Array.Clear(map.Turns);
         map.Calculate(values, Vector3.Zero, delta, true, pelvis);
+        Protecting=drawn;
+        if(drawn && settings?.MoveDrawnWeapon==true)
+        {
+            MainDelta=body.Grip!.Offset(map,true);
+            OffDelta=body.Grip.Offset(map,false);
+        }
+        GripStatus=settings==null ? "Disabled" : !drawn ? "Sheathed" : "Drawn | hip contact paused";
+        if (settings != null && (settings.HipContact || settings.BraidContact) && body.Contact is { } contact)
+        {
+            static float Safe(float x) => float.IsFinite(x) ? Math.Clamp(x,.7f,1.35f) : 1f;
+            contact.Run(map, settings.HipContact && !Protecting, settings.BraidContact,
+                Safe(settings.HipSize), Safe(settings.ChestSize),
+                Basis(pose,body,contact.HairIndex(true)), Basis(pose,body,contact.HairIndex(false)));
+            LastContact = contact;
+        }
         bool hasTail = map.HasTail;
         for (int i = 1; i < skeleton->PartialSkeletonCount; ++i)
         {
@@ -102,7 +141,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             Apply(child, part);
         }
         Apply(pose, body);
-        Status = values == default ? "No extension" :
+        Status = LastContact != null && values == default ? "Contact enabled" : values == default ? "No extension" :
             values.Torso > 0 && delta == Vector3.Zero ? "Spine rotation unavailable" :
             values.Neck > 0 && !map.HasNeck ? "Neck unavailable" :
             values.Legs > 0 && !map.HasLegs ? "Legs unavailable" :
@@ -119,7 +158,7 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
             var part = parts[i];
             if (part == null || !part.Written) continue;
             var pose = skeleton->PartialSkeletons[i].GetHavokPose(0);
-            if (pose == null || (nint)pose != part.Pose || pose->Skeleton == null ||
+            if (pose == null || (nint)pose != part.Pose || pose->Skeleton == null || (nint)pose->Skeleton != part.HavokRig ||
                 (nint)pose->Skeleton->Bones.Data != part.Bones ||
                 (nint)pose->Skeleton->ParentIndices.Data != part.Parents ||
                 (nint)pose->ModelPose.Data != part.Buffer || pose->ModelPose.Length != part.History.Length)
@@ -206,3 +245,4 @@ internal unsafe sealed class PoseEditor(bool photoMode = false)
         }
     }
 }
+

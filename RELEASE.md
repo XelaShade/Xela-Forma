@@ -1,17 +1,25 @@
-## Xela Forma v0.2.4
+## Xela Forma 0.3.0.0
 
-The first public release includes independent torso, neck, leg and tail controls, named presets and optional GPose carry. It includes fixes for tail stretching and finger alignment when freezing poses in Ktisis.
+Changes since 0.2.8.0
 
-### Install
+### Drawn weapons
 
-Paste this URL into **/xlsettings → Experimental → Custom Plugin Repositories**.
+- Drawn weapons follow hand movement from both Spine B and leg length adjustments. Drawing a weapon keeps your selected height.
+- **Move drawn weapon with hands** starts enabled. Turn it off in Contact if you prefer the original placement.
+- Contact shows how many weapon models Forma found and moved, the applied distance and the current tracking status. Forma checks equipped and attached models, including drawn weapons flagged as hidden.
+- Forma tracks the local player and GPose copy separately, resets tracking when the model changes and restores its weapon adjustments on sheathing.
 
-```text
-https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json
-```
+### Contact
 
-Click **+**, enable the entry and save. Open **/xlplugins**, search for **Xela Forma**, then install. Use **/xforma** to get started. Disable older development copies first.
+- **Hands against hips** adjusts arm and finger placement near the hips. It pauses while a weapon is drawn to preserve the grip.
+- **Front braids against torso** adjusts compatible front braids. Leave it off for other hairstyles.
+- Both options start disabled. Tune the hip and chest envelopes, check the last processed pose and choose **Save contact settings**. Fit varies by body, hairstyle and pose.
+- With **Carry proportions into GPose** enabled, weapon tracking and contact adjustments also apply to the GPose copy. The manual pause and Ktisis posing pause still apply.
 
-### Compatibility
+### Interface and updates
 
-Requires Dalamud API 15. Customize+ and Penumbra are optional. Offsets can stack with other scalers. GPose carry defaults to off. Some poses, outfits and custom rigs can clip. Save your pose before editing.
+- The compact black-and-gold window groups controls under Proportions, Contact and Settings.
+- A changelog opens once per version after login outside GPose. Reopen it from **Settings → What's new**.
+- Existing proportions and saved presets carry over. Contact settings are separate from exported proportion presets.
+
+Update through **/xlplugins** and open **/xforma**. Disable any development copy before enabling the public plugin.

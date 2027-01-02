@@ -1,4 +1,4 @@
-name: Publish Xela Forma v0.2.8.0
+name: Publish Xela Forma v0.3.0.0
 on:
   push:
     branches: [main]
@@ -33,12 +33,15 @@ jobs:
           $dll = Get-ChildItem XelaForma/bin -Recurse -Filter XelaForma.dll | Select-Object -First 1
           $json = Join-Path $dll.DirectoryName XelaForma.json
           $manifest = Get-Content $json -Raw | ConvertFrom-Json
-          if ($manifest.AssemblyVersion -ne '0.2.8.0' -or $manifest.InternalName -ne 'XelaForma' -or $manifest.DalamudApiLevel -ne 15) { throw 'Unexpected plugin manifest' }
+          if ($manifest.AssemblyVersion -ne '0.3.0.0' -or $manifest.InternalName -ne 'XelaForma' -or $manifest.DalamudApiLevel -ne 15) { throw 'Unexpected plugin manifest' }
           $url = 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png'
           Invoke-WebRequest $url -OutFile public.png
           if ((Get-FileHash public.png).Hash -ne (Get-FileHash assets/icon.png).Hash) { throw 'Icon mismatch' }
           $manifest | Add-Member -Force NoteProperty IconUrl $url
+          $manifest | Add-Member -Force NoteProperty Changelog (Get-Content RELEASE.md -Raw)
           $manifest | ConvertTo-Json -Depth 20 | Set-Content $json -Encoding utf8NoBOM
+          if ($dll.Length -gt 262144) { throw 'Unexpected package size' }
+          if ([Reflection.AssemblyName]::GetAssemblyName($dll.FullName).Version.ToString() -ne $manifest.AssemblyVersion) { throw 'Version mismatch' }
           Compress-Archive -LiteralPath @($dll.FullName,$json) -DestinationPath XelaForma.zip
           "$((Get-FileHash XelaForma.zip).Hash.ToLower())  XelaForma.zip" | Set-Content SHA256SUMS
       - name: Publish release and verify public package
@@ -46,11 +49,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v0.2.8.0
+          tag=v0.3.0.0
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" XelaForma.zip SHA256SUMS --target "$GITHUB_SHA" --title "Xela Forma v0.2.8.0" --notes "Forma pauses GPose edits while Ktisis reports active posing to prevent repeated leg and tail adjustments. A manual pause is available in Settings for this GPose. Update through /xlplugins." --latest
+            gh release create "$tag" XelaForma.zip SHA256SUMS --target "$GITHUB_SHA" --title "Xela Forma v0.3.0.0" --notes-file RELEASE.md --latest
           fi
-          curl -fsSL --retry 5 'https://github.com/XelaShade/Xela-Forma/releases/download/v0.2.8.0/XelaForma.zip' -o public.zip
+          curl -fsSL --retry 5 'https://github.com/XelaShade/Xela-Forma/releases/download/v0.3.0.0/XelaForma.zip' -o public.zip
       - name: Verify published archive and update Dalamud feed
         shell: bash
         env:
@@ -60,19 +63,19 @@ jobs:
           cmp XelaForma.zip public.zip
           test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "$GITHUB_SHA"
           old=$(git rev-parse HEAD:repo.json)
-          jq --arg ver '0.2.8.0' --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.2.8.0/XelaForma.zip" '
+          jq --rawfile changelog RELEASE.md --arg ver '0.3.0.0' --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.3.0.0/XelaForma.zip" '
             map(if .InternalName == "XelaForma" then
-              .AssemblyVersion=$ver | .LastUpdate=(now|floor) |
+              .Changelog=$changelog | .AssemblyVersion=$ver | .LastUpdate=(now|floor) |
               .DownloadLinkInstall=$url | .DownloadLinkUpdate=$url | .DownloadLinkTesting=$url
             else . end)' repo.json > feed.json
-          jq -e '.[0].AssemblyVersion == "0.2.8.0"' feed.json
-          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/repo.json" -f branch=main -f sha="$old" -f message="Publish Forma 0.2.8.0 to Dalamud" -f content="$(base64 < feed.json | tr -d '\r\n')" --jq '.commit.sha' > published.txt
+          jq -e '.[0].AssemblyVersion == "0.3.0.0"' feed.json
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/repo.json" -f branch=main -f sha="$old" -f message="Publish Forma 0.3.0.0 to Dalamud" -f content="$(base64 < feed.json | tr -d '\r\n')" --jq '.commit.sha' > published.txt
       - name: Verify downloaded manifest, feed and icon
         shell: pwsh
         run: |
           Expand-Archive public.zip verified
           $m = Get-Content verified/XelaForma.json -Raw | ConvertFrom-Json
-          if ($m.IconUrl -ne 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png' -or $m.AssemblyVersion -ne '0.2.8.0') { throw 'Wrong manifest' }
+          if ($m.IconUrl -ne 'https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/assets/icon.png' -or $m.AssemblyVersion -ne '0.3.0.0') { throw 'Wrong manifest' }
           if (!(Test-Path verified/XelaForma.dll)) { throw 'Missing plugin' }
           $feed = Invoke-RestMethod "https://raw.githubusercontent.com/XelaShade/Xela-Forma/main/repo.json?rev=$(Get-Content published.txt)"
           $f = $feed[0]
